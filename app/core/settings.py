@@ -21,6 +21,9 @@ DEFAULTS = {
     },
     "printer": {
         "name": "",
+        "mode": "gdi",
+        "com_port": "",
+        "baudrate": 9600,
         "paper_width_mm": 80,
         "margin_mm": 2,
         "font_size": 0,

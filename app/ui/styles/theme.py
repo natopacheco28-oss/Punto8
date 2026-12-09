@@ -109,28 +109,32 @@ QFrame#ProductTile:hover {{
     background: #FFFDF9;
 }}
 QLabel#PageTitle {{
-    font-size: 26px;
+    font-size: 25px;
     font-weight: 900;
     color: #0F1E33;
     background: transparent;
+    border: none;
 }}
 QLabel#PageSub {{
     color: #64748B;
     font-size: 13px;
     font-weight: 600;
     background: transparent;
+    border: none;
 }}
 QLabel#SectionTitle {{
     font-size: 16px;
     font-weight: 900;
     color: #0F1E33;
     background: transparent;
+    border: none;
 }}
 QLabel#MetricValue {{
     font-size: 26px;
     font-weight: 900;
     color: #1D4ED8;
     background: transparent;
+    border: none;
 }}
 QLabel#MetricName {{
     color: #64748B;
@@ -138,11 +142,13 @@ QLabel#MetricName {{
     font-size: 11px;
     letter-spacing: 0.8px;
     background: transparent;
+    border: none;
 }}
 QLabel#Hint {{
     color: #64748B;
     font-size: 12px;
     background: transparent;
+    border: none;
 }}
 QLabel#Badge {{
     background: #FFF7ED;
@@ -160,16 +166,18 @@ QFrame#TotalBanner {{
 }}
 QLabel#TotalBannerText {{
     color: #FFFFFF;
-    font-size: 28px;
+    font-size: 24px;
     font-weight: 900;
     background: transparent;
+    border: none;
 }}
 QLabel#TotalBannerSub {{
     color: #FFEDD5;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
-    letter-spacing: 2px;
+    letter-spacing: 1.8px;
     background: transparent;
+    border: none;
 }}
 /* ---------- Chips de categoría POS ---------- */
 QPushButton#CatChip {{
@@ -298,9 +306,31 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdi
     border: 2px solid #F97316;
     background: #FFFDF7;
 }}
-QComboBox::drop-down {{
-    border: none;
-    width: 28px;
+QComboBox {{
+    padding: 7px 12px;
+}}
+QComboBox QAbstractItemView {{
+    background: #FFFFFF;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 8px;
+    selection-background-color: #FFEDD5;
+    selection-color: #431407;
+    padding: 4px;
+}}
+QListWidget {{
+    background: #FFFFFF;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 10px;
+    padding: 4px;
+}}
+QListWidget::item {{
+    padding: 8px 10px;
+    border-radius: 6px;
+}}
+QListWidget::item:selected {{
+    background: #FFEDD5;
+    color: #9A3412;
+    font-weight: 800;
 }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
     width: 22px;
