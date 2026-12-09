@@ -14,7 +14,7 @@ class MainWindow(QMainWindow):
   if not p.isNull():logo.setPixmap(p.scaled(185,125,Qt.KeepAspectRatio,Qt.SmoothTransformation))
   else:logo.setText('Punto8')
   sv.addWidget(logo);sv.addWidget(QLabel('SISTEMA POS  •  MXN'));self.tabs=QTabWidget();self.pages={}
-  self.add('Resumen',self.dashboard());self.add('Punto de venta',self.pos_page());self.add('Productos',self.products_page());self.add('Inventario',self.inventory_page());self.add('Compras',self.purchases_page());self.add('Clientes',self.contacts_page('customers'));self.add('Proveedores',self.contacts_page('suppliers'));self.add('Caja',self.cash_page());self.add('Reportes',self.reports_page());self.add('Configuración',self.settings_page())
+  self.add('Resumen',self.dashboard());self.add('Punto de venta',self.pos_page());self.add('Productos',self.products_page());self.add('Inventario',self.inventory_page());self.add('Compras',self.purchases_page());self.add('Proveedores',self.contacts_page('suppliers'));self.add('Caja',self.cash_page());self.add('Reportes',self.reports_page());self.add('Configuración',self.settings_page())
   for name,w in self.pages.items():
    b=QPushButton(name);b.setStyleSheet('text-align:left;padding:12px;color:#F8FAFC;background:#1F2937;border:0');b.clicked.connect(lambda checked=False,n=name:self.tabs.setCurrentWidget(self.pages[n]));sv.addWidget(b)
   sv.addStretch();h.addWidget(side);h.addWidget(self.tabs,1);self.setCentralWidget(root);QShortcut(QKeySequence('F10'),self).activated.connect(self.checkout);self.refresh_all()
@@ -41,13 +41,13 @@ class MainWindow(QMainWindow):
   self.fill(self.low,self.db.rows('SELECT sku,name,stock,min_stock FROM products WHERE active=1 AND stock<=min_stock ORDER BY stock'),['sku','name','stock','min_stock'])
   self.fill(self.recent,self.db.rows('SELECT ticket,created_at,total,payment_method,status FROM sales ORDER BY id DESC LIMIT 10'),['ticket','created_at','total','payment_method','status'])
  def pos_page(self):
-  w,v=self.shell('Punto de venta','Busca o escanea productos, agrega al carrito y cobra');top=QHBoxLayout();self.search=QLineEdit();self.search.setPlaceholderText('Buscar nombre, SKU o código de barras');self.search.textChanged.connect(self.catalog_refresh);top.addWidget(self.search,1);self.customer=QComboBox();top.addWidget(QLabel('Cliente'));top.addWidget(self.customer);v.addLayout(top)
-  body=QHBoxLayout();v.addLayout(body,1);cw=QWidget();self.catalog=QGridLayout(cw);scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(cw);scroll.setFrameShape(QFrame.NoFrame);body.addWidget(scroll,3)
+  w,v=self.shell('Punto de venta','Busca o escanea productos, agrega al carrito y cobra');top=QHBoxLayout();self.search=QLineEdit();self.search.setPlaceholderText('Buscar nombre, SKU o código de barras');self.search.textChanged.connect(self.catalog_refresh);top.addWidget(self.search,1);v.addLayout(top)
+  body=QHBoxLayout();v.addLayout(body,1);cw=QWidget();self.catalog=QGridLayout(cw);scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(cw);scroll.setFrameShape(QFrame.NoFrame);body.addWidget(scroll,1)
   panel=self.panel();pv=QVBoxLayout(panel);pv.addWidget(QLabel('VENTA ACTUAL'));self.cart_table=self.table(['Producto','Cant.','Precio','Importe']);pv.addWidget(self.cart_table,1)
   self.discount=QDoubleSpinBox();self.discount.setPrefix('Descuento $ ');self.discount.setMaximum(9999999);self.discount.valueChanged.connect(self.total_update);pv.addWidget(self.discount)
   self.total_label=QLabel('TOTAL $ 0.00 MXN');self.total_label.setStyleSheet('font-size:24px;font-weight:800;color:#B7791F');pv.addWidget(self.total_label)
-  self.payment=QComboBox();self.payment.addItems(['Efectivo','Tarjeta','Transferencia','Crédito']);pv.addWidget(self.payment);self.received=QDoubleSpinBox();self.received.setPrefix('Recibido $ ');self.received.setMaximum(99999999);pv.addWidget(self.received)
-  b=QPushButton('COBRAR  (F10)');b.setObjectName('Primary');b.clicked.connect(self.checkout);pv.addWidget(b);c=QPushButton('Vaciar venta');c.clicked.connect(self.clear_cart);pv.addWidget(c);body.addWidget(panel,2);return w
+  self.payment=QComboBox();self.payment.addItems(['Efectivo','Tarjeta','Transferencia']);pv.addWidget(self.payment);self.received=QDoubleSpinBox();self.received.setPrefix('Recibido $ ');self.received.setMaximum(99999999);pv.addWidget(self.received)
+  b=QPushButton('COBRAR  (F10)');b.setObjectName('Primary');b.clicked.connect(self.checkout);pv.addWidget(b);c=QPushButton('Vaciar venta');c.clicked.connect(self.clear_cart);pv.addWidget(c);body.addWidget(panel,1);return w
  def catalog_refresh(self):
   while self.catalog.count():
    z=self.catalog.takeAt(0)
@@ -77,7 +77,7 @@ class MainWindow(QMainWindow):
    if method=='Efectivo' and received<total:
     received,ok=QInputDialog.getDouble(self,'Efectivo recibido','Importe recibido:',total,0,99999999,2)
     if not ok:return
-   result=self.db.checkout(self.cart,method,received,self.customer.currentData(),self.discount.value());self.clear_cart();self.refresh_all()
+   result=self.db.checkout(self.cart,method,received,None,self.discount.value());self.clear_cart();self.refresh_all()
    QMessageBox.information(self,'Venta completada',f"Ticket {result['ticket']}\nTotal $ {result['total']:,.2f}\nCambio $ {result['change']:,.2f}")
   except Exception as e:QMessageBox.critical(self,'No se pudo cobrar',str(e))
  def products_page(self):
@@ -197,7 +197,4 @@ class MainWindow(QMainWindow):
   QMessageBox.information(self,'Configuración','Guardado.')
  def backup(self):QMessageBox.information(self,'Respaldo','Copia creada en:\n'+str(self.db.backup()))
  def refresh_all(self):
-  self.refresh_dashboard();self.catalog_refresh();self.products_refresh();self.stock_refresh();self.purchases_refresh();self.contacts_refresh('customers');self.contacts_refresh('suppliers');self.cash_refresh();self.reports_refresh()
-  if hasattr(self,'customer'):
-   self.customer.clear();self.customer.addItem('Público en general',None)
-   for x in self.db.rows('SELECT id,name FROM customers ORDER BY name'):self.customer.addItem(x['name'],x['id'])
+  self.refresh_dashboard();self.catalog_refresh();self.products_refresh();self.stock_refresh();self.purchases_refresh();self.contacts_refresh('suppliers');self.cash_refresh();self.reports_refresh()
