@@ -1334,6 +1334,8 @@ class MainWindow(QMainWindow):
         # --- Impresora ---
         pr = QWidget(); pl = QFormLayout(pr); pl.setContentsMargins(22,20,22,20); pl.setSpacing(12)
         pl.addRow(self._section('Impresora de tickets'))
+        p_hint = QLabel('Selecciona una impresora instalada en Windows (USB o red). Punto8 detecta solo impresoras instaladas en Windows.')
+        p_hint.setObjectName('Hint'); p_hint.setWordWrap(True); pl.addRow(p_hint)
 
         self.cfg_printer_mode = QComboBox(); self.cfg_printer_mode.setMinimumHeight(40)
         self.cfg_printer_mode.addItem('Impresora de Windows - Gráfico compatible (USB / Red)', 'gdi')
@@ -1341,6 +1343,15 @@ class MainWindow(QMainWindow):
         self.cfg_printer_mode.currentIndexChanged.connect(self._on_printer_mode_changed)
 
         self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(False); self.cfg_printer.setMinimumHeight(40)
+
+        self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm (32 columnas)', 58); self.cfg_paper.addItem('80 mm (48 columnas)', 80); self.cfg_paper.setMinimumHeight(40)
+        self.cfg_margin = QDoubleSpinBox(); self.cfg_margin.setRange(0,20); self.cfg_margin.setSuffix(' mm'); self.cfg_margin.setMinimumHeight(40)
+        self.cfg_auto_print = QCheckBox('Imprimir ticket automáticamente al cobrar')
+        self.cfg_print_logo = QCheckBox('Incluir logotipo en ticket (modo gráfico Windows)')
+        self.cfg_open_drawer = QCheckBox('Abrir cajón de dinero (modo térmico ESC/POS)')
+
+        pl.addRow('Modo de impresión', self.cfg_printer_mode)
+        pl.addRow('Impresora instalada en Windows', self.cfg_printer)
 
         self.printer_list = QListWidget()
         self.printer_list.setMinimumHeight(115)
@@ -1496,6 +1507,18 @@ class MainWindow(QMainWindow):
                 self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
         else:
             self.cfg_printer.setCurrentIndex(0)
+        if hasattr(self, 'cfg_paper'):
+            i = self.cfg_paper.findData(int(pr.get('paper_width_mm', 80)))
+            if i >= 0:
+                self.cfg_paper.setCurrentIndex(i)
+        if hasattr(self, 'cfg_margin'):
+            self.cfg_margin.setValue(float(pr.get('margin_mm', 2)))
+        if hasattr(self, 'cfg_auto_print'):
+            self.cfg_auto_print.setChecked(bool(pr.get('auto_print', True)))
+        if hasattr(self, 'cfg_print_logo'):
+            self.cfg_print_logo.setChecked(bool(pr.get('print_logo', True)))
+        if hasattr(self, 'cfg_open_drawer'):
+            self.cfg_open_drawer.setChecked(bool(pr.get('open_cash_drawer', False)))
         self._on_printer_mode_changed()
         tax = self.settings.get('tax',{})
         self.cfg_tax_enabled.setChecked(bool(tax.get('enabled', False)))
@@ -1700,8 +1723,20 @@ class MainWindow(QMainWindow):
         self.auth.logout()
         self._logout_requested = True
         self.close()
-        from PySide6.QtWidgets import QApplication
         QApplication.instance().quit()
+
+    def closeEvent(self, event):
+        # Al cerrar la ventana, terminar la app para no dejar procesos en segundo plano.
+        if not getattr(self, '_logout_requested', False):
+            try:
+                if self.auth.current_user:
+                    self.auth.logout()
+            except Exception:
+                pass
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        super().closeEvent(event)
 
     def refresh_all(self):
         self.settings = load_settings()

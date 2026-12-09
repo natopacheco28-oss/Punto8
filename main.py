@@ -49,7 +49,7 @@ def main():
     app.setApplicationName('Punto8')
     app.setOrganizationName('Punto8')
     app.setStyle('Fusion')
-    app.setQuitOnLastWindowClosed(False)
+    app.setQuitOnLastWindowClosed(True)
     lp = logo_path()
     if lp.exists():
         app.setWindowIcon(QIcon(str(lp)))
