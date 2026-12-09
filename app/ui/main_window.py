@@ -1723,20 +1723,19 @@ class MainWindow(QMainWindow):
         self.auth.logout()
         self._logout_requested = True
         self.close()
-        QApplication.instance().quit()
 
     def closeEvent(self, event):
-        # Al cerrar la ventana, terminar la app para no dejar procesos en segundo plano.
+        # Al cerrar la ventana, terminar el ciclo de la app para no dejar procesos en segundo plano.
         if not getattr(self, '_logout_requested', False):
             try:
                 if self.auth.current_user:
                     self.auth.logout()
             except Exception:
                 pass
-            app = QApplication.instance()
-            if app is not None:
-                app.quit()
         super().closeEvent(event)
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def refresh_all(self):
         self.settings = load_settings()
