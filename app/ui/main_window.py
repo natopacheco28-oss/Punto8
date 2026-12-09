@@ -19,7 +19,7 @@ from app.core.settings import load_settings, save_settings, update_settings
 from app.services.store import StoreService
 from app.auth.service import AuthService
 from app.printers.ticket import (
-    list_printers, list_bluetooth_com_ports, build_ticket_text, render_ticket_preview, print_ticket
+    list_printers, build_ticket_text, render_ticket_preview, print_ticket
 )
 from app.security.crypto import hash_master_key, verify_master_key, RateLimiter, now_iso
 from app.hardware.hwid import compute_hwid
@@ -1333,38 +1333,14 @@ class MainWindow(QMainWindow):
 
         # --- Impresora ---
         pr = QWidget(); pl = QFormLayout(pr); pl.setContentsMargins(22,20,22,20); pl.setSpacing(12)
-        pl.addRow(self._section('Impresora de tickets y Bluetooth'))
-        p_hint = QLabel(
-            'Elige el modo de impresión y selecciona tu impresora de la lista (USB, Wi-Fi o Bluetooth). '
-            'Si usas impresora térmica portátil por Bluetooth sin driver de Windows, elige "Bluetooth / Puerto Serial (COM)".'
-        )
-        p_hint.setObjectName('Hint'); p_hint.setWordWrap(True); pl.addRow(p_hint)
+        pl.addRow(self._section('Impresora de tickets'))
 
         self.cfg_printer_mode = QComboBox(); self.cfg_printer_mode.setMinimumHeight(40)
-        self.cfg_printer_mode.addItem('Impresora de Windows — Gráfico compatible (USB / Red / Bluetooth)', 'gdi')
-        self.cfg_printer_mode.addItem('Impresora Térmica ESC/POS — Directo RAW (USB / Bluetooth Windows)', 'escpos')
-        self.cfg_printer_mode.addItem('Impresora Bluetooth / Puerto Serial (COM directo)', 'bluetooth_com')
+        self.cfg_printer_mode.addItem('Impresora de Windows - Gráfico compatible (USB / Red)', 'gdi')
+        self.cfg_printer_mode.addItem('Impresora térmica ESC/POS - Directo RAW (impresora instalada en Windows)', 'escpos')
         self.cfg_printer_mode.currentIndexChanged.connect(self._on_printer_mode_changed)
 
         self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(False); self.cfg_printer.setMinimumHeight(40)
-        self.cfg_com_port = QComboBox(); self.cfg_com_port.setEditable(True); self.cfg_com_port.setMinimumHeight(40)
-        self.cfg_baudrate = QComboBox(); self.cfg_baudrate.setMinimumHeight(40)
-        for b_rate in (9600, 19200, 38400, 57600, 115200):
-            self.cfg_baudrate.addItem(f'{b_rate} bps', b_rate)
-
-        self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm (32 columnas)', 58); self.cfg_paper.addItem('80 mm (48 columnas)', 80); self.cfg_paper.setMinimumHeight(40)
-        self.cfg_margin = QDoubleSpinBox(); self.cfg_margin.setRange(0,20); self.cfg_margin.setSuffix(' mm'); self.cfg_margin.setMinimumHeight(40)
-        self.cfg_auto_print = QCheckBox('Imprimir ticket automáticamente al cobrar')
-        self.cfg_print_logo = QCheckBox('Incluir logotipo en ticket (modo gráfico Windows)')
-        self.cfg_open_drawer = QCheckBox('Abrir cajón de dinero (en modo térmico ESC/POS / Bluetooth)')
-
-        pl.addRow('Modo de impresión', self.cfg_printer_mode)
-        pl.addRow('Impresora Windows', self.cfg_printer)
-
-        bt_row = QHBoxLayout(); bt_row.setSpacing(8)
-        bt_row.addWidget(self.cfg_com_port, 2)
-        bt_row.addWidget(self.cfg_baudrate, 1)
-        pl.addRow('Puerto Bluetooth (COM)', bt_row)
 
         self.printer_list = QListWidget()
         self.printer_list.setMinimumHeight(115)
@@ -1377,7 +1353,7 @@ class MainWindow(QMainWindow):
         pl.addRow('', self.cfg_auto_print); pl.addRow('', self.cfg_print_logo); pl.addRow('', self.cfg_open_drawer)
 
         test_row = QHBoxLayout(); test_row.setSpacing(8)
-        refresh_btn = QPushButton('Buscar impresoras y Bluetooth'); refresh_btn.setProperty('variant','orange'); refresh_btn.clicked.connect(self.load_printers)
+        refresh_btn = QPushButton('Buscar impresoras'); refresh_btn.setProperty('variant','orange'); refresh_btn.clicked.connect(self.load_printers)
         test_btn = QPushButton('Probar impresora'); test_btn.setProperty('variant','primary'); test_btn.setIcon(make_icon('printer', '#FFFFFF', 16)); test_btn.clicked.connect(self.test_printer)
         preview_btn = QPushButton('Vista previa ticket'); preview_btn.setProperty('variant','secondary'); preview_btn.clicked.connect(self.preview_ticket)
         for b in (refresh_btn, test_btn, preview_btn):
@@ -1444,38 +1420,23 @@ class MainWindow(QMainWindow):
 
     def _on_printer_mode_changed(self):
         mode = self.cfg_printer_mode.currentData() or 'gdi'
-        is_bt = (mode == 'bluetooth_com')
-        self.cfg_printer.setEnabled(not is_bt)
-        self.cfg_com_port.setEnabled(is_bt)
-        self.cfg_baudrate.setEnabled(is_bt)
+        self.cfg_printer.setEnabled(True)
         self.cfg_print_logo.setEnabled(mode == 'gdi')
 
     def _on_printer_list_clicked(self, item):
-        kind = item.data(Qt.UserRole)
         val = item.data(Qt.UserRole + 1)
-        if kind == 'com':
-            idx_m = self.cfg_printer_mode.findData('bluetooth_com')
-            if idx_m >= 0:
-                self.cfg_printer_mode.setCurrentIndex(idx_m)
-            idx_c = self.cfg_com_port.findData(val)
-            if idx_c >= 0:
-                self.cfg_com_port.setCurrentIndex(idx_c)
-            else:
-                self.cfg_com_port.setEditText(str(val))
-        elif kind == 'win':
-            if (self.cfg_printer_mode.currentData() or 'gdi') == 'bluetooth_com':
-                idx_m = self.cfg_printer_mode.findData('gdi')
-                if idx_m >= 0:
-                    self.cfg_printer_mode.setCurrentIndex(idx_m)
-            idx_p = self.cfg_printer.findData(val)
-            if idx_p >= 0:
-                self.cfg_printer.setCurrentIndex(idx_p)
+        if not val:
+            return
+        idx_p = self.cfg_printer.findData(val)
+        if idx_p >= 0:
+            self.cfg_printer.setCurrentIndex(idx_p)
+        else:
+            self.cfg_printer.addItem(str(val), str(val))
+            self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
 
     def load_printers(self):
         printers = list_printers()
-        com_ports = list_bluetooth_com_ports()
         cur_pr = self.cfg_printer.currentData() if self.cfg_printer.currentIndex() >= 0 else ''
-        cur_com = (self.cfg_com_port.currentData() or self.cfg_com_port.currentText()).strip()
 
         self.cfg_printer.clear()
         self.cfg_printer.addItem('(Impresora predeterminada de Windows)', '')
@@ -1489,18 +1450,6 @@ class MainWindow(QMainWindow):
                 self.cfg_printer.addItem(cur_pr, cur_pr)
                 self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
 
-        self.cfg_com_port.clear()
-        if not com_ports:
-            self.cfg_com_port.addItem('(Sin puertos COM detectados - puedes escribir ej. COM4)', '')
-        for cp in com_ports:
-            self.cfg_com_port.addItem(cp['label'], cp['port'])
-        if cur_com:
-            idx = self.cfg_com_port.findData(cur_com.upper())
-            if idx >= 0:
-                self.cfg_com_port.setCurrentIndex(idx)
-            else:
-                self.cfg_com_port.setEditText(cur_com)
-
         if hasattr(self, 'printer_list'):
             self.printer_list.clear()
             for p in printers:
@@ -1508,13 +1457,8 @@ class MainWindow(QMainWindow):
                 it.setData(Qt.UserRole, 'win')
                 it.setData(Qt.UserRole + 1, p)
                 self.printer_list.addItem(it)
-            for cp in com_ports:
-                it = QListWidgetItem(f"[Bluetooth / Serial]  {cp['label']}")
-                it.setData(Qt.UserRole, 'com')
-                it.setData(Qt.UserRole + 1, cp['port'])
-                self.printer_list.addItem(it)
             if self.printer_list.count() == 0:
-                empty_it = QListWidgetItem('No se detectaron impresoras todavía. Haz clic en "Buscar impresoras y Bluetooth".')
+                empty_it = QListWidgetItem('No se detectaron impresoras instaladas en Windows. Conecta una USB y haz clic en "Buscar impresoras".')
                 empty_it.setFlags(Qt.NoItemFlags)
                 self.printer_list.addItem(empty_it)
 
@@ -1536,7 +1480,10 @@ class MainWindow(QMainWindow):
         self._update_logo_preview(b.get('logo_path',''))
         pr = self.settings.get('printer',{})
         self.load_printers()
-        idx_m = self.cfg_printer_mode.findData(pr.get('mode', 'gdi'))
+        mode = pr.get('mode', 'gdi')
+        if mode not in ('gdi', 'escpos'):
+            mode = 'gdi'
+        idx_m = self.cfg_printer_mode.findData(mode)
         if idx_m >= 0:
             self.cfg_printer_mode.setCurrentIndex(idx_m)
         pname = (pr.get('name') or '').strip()
@@ -1549,22 +1496,6 @@ class MainWindow(QMainWindow):
                 self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
         else:
             self.cfg_printer.setCurrentIndex(0)
-        com_p = (pr.get('com_port') or '').strip().upper()
-        if com_p:
-            idx_c = self.cfg_com_port.findData(com_p)
-            if idx_c >= 0:
-                self.cfg_com_port.setCurrentIndex(idx_c)
-            else:
-                self.cfg_com_port.setEditText(com_p)
-        idx_b = self.cfg_baudrate.findData(int(pr.get('baudrate', 9600)))
-        if idx_b >= 0:
-            self.cfg_baudrate.setCurrentIndex(idx_b)
-        i = self.cfg_paper.findData(int(pr.get('paper_width_mm',80)))
-        if i>=0: self.cfg_paper.setCurrentIndex(i)
-        self.cfg_margin.setValue(float(pr.get('margin_mm',2)))
-        self.cfg_auto_print.setChecked(bool(pr.get('auto_print', True)))
-        self.cfg_print_logo.setChecked(bool(pr.get('print_logo', True)))
-        self.cfg_open_drawer.setChecked(bool(pr.get('open_cash_drawer', False)))
         self._on_printer_mode_changed()
         tax = self.settings.get('tax',{})
         self.cfg_tax_enabled.setChecked(bool(tax.get('enabled', False)))
@@ -1723,15 +1654,12 @@ class MainWindow(QMainWindow):
         pr_name = self.cfg_printer.currentData()
         if pr_name is None:
             pr_name = ''
-        com_val = self.cfg_com_port.currentData()
-        if not com_val:
-            txt = self.cfg_com_port.currentText().strip()
-            com_val = '' if txt.startswith('(') else txt
+        mode = str(self.cfg_printer_mode.currentData() or 'gdi')
+        if mode not in ('gdi', 'escpos'):
+            mode = 'gdi'
         return {
             'name': str(pr_name).strip(),
-            'mode': str(self.cfg_printer_mode.currentData() or 'gdi'),
-            'com_port': str(com_val).strip().upper(),
-            'baudrate': int(self.cfg_baudrate.currentData() or 9600),
+            'mode': mode,
             'paper_width_mm': int(self.cfg_paper.currentData() or 80),
             'margin_mm': float(self.cfg_margin.value()),
             'print_logo': self.cfg_print_logo.isChecked(),
@@ -1914,7 +1842,7 @@ class TicketDialog(QDialog):
         v.addLayout(row)
         # auto print
         pr_cfg = settings.get('printer', {}) or {}
-        if pr_cfg.get('auto_print', True) and (pr_cfg.get('name') or pr_cfg.get('mode') == 'bluetooth_com'):
+        if pr_cfg.get('auto_print', True) and pr_cfg.get('name'):
             QTimer.singleShot(200, self.do_print)
 
     def do_print(self):

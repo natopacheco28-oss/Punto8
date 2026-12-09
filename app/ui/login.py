@@ -1,13 +1,37 @@
 from __future__ import annotations
+import base64
+
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap, QIcon
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QFrame, QMessageBox, QCheckBox
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QFrame, QCheckBox
 )
 
 from app.core.paths import logo_path
+from app.core.settings import load_settings, update_settings
 from app.security.crypto import RateLimiter
+
+
+def _obfuscate(text: str) -> str:
+    """Codifica la contraseña guardada localmente para no dejarla en texto plano en config.json."""
+    if not text:
+        return ""
+    raw = text.encode("utf-8")
+    key = b"Punto8-local-login"
+    xored = bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))
+    return base64.urlsafe_b64encode(xored).decode("ascii")
+
+
+def _deobfuscate(token: str) -> str:
+    if not token:
+        return ""
+    try:
+        raw = base64.urlsafe_b64decode(token.encode("ascii"))
+        key = b"Punto8-local-login"
+        return bytes(b ^ key[i % len(key)] for i, b in enumerate(raw)).decode("utf-8")
+    except Exception:
+        return ""
 
 
 class LoginDialog(QDialog):
@@ -19,9 +43,10 @@ class LoginDialog(QDialog):
         self.limiter = RateLimiter()
         self.setWindowTitle('Punto8 - Iniciar sesión')
         self.setModal(True)
-        self.setMinimumSize(450, 540)
-        self.resize(480, 600)
+        self.setMinimumSize(450, 560)
+        self.resize(480, 620)
         self._build()
+        self._load_saved_login()
 
     def _build(self):
         root = QVBoxLayout(self)
@@ -83,6 +108,10 @@ class LoginDialog(QDialog):
         pw_row.addWidget(self.toggle_pw)
         lay.addLayout(pw_row)
 
+        self.remember_check = QCheckBox('Recordar usuario y contraseña')
+        self.remember_check.setChecked(False)
+        lay.addWidget(self.remember_check)
+
         self.msg = QLabel(' ')
         self.msg.setObjectName('Hint')
         self.msg.setWordWrap(True)
@@ -114,6 +143,41 @@ class LoginDialog(QDialog):
             self.pass_input.setEchoMode(QLineEdit.Password)
             self.toggle_pw.setText('Mostrar')
 
+    def _load_saved_login(self):
+        settings = load_settings()
+        login = settings.get('login', {}) or {}
+        remember = bool(login.get('remember', False))
+        username = str(login.get('saved_username', '') or '')
+        password = _deobfuscate(str(login.get('saved_password', '') or ''))
+        self.remember_check.setChecked(remember)
+        if remember:
+            if username:
+                self.user_input.setText(username)
+            if password:
+                self.pass_input.setText(password)
+            if username and password:
+                self.btn.setFocus()
+            elif username:
+                self.pass_input.setFocus()
+
+    def _persist_login(self, username: str, password: str):
+        if self.remember_check.isChecked():
+            update_settings({
+                'login': {
+                    'remember': True,
+                    'saved_username': username,
+                    'saved_password': _obfuscate(password),
+                }
+            })
+        else:
+            update_settings({
+                'login': {
+                    'remember': False,
+                    'saved_username': '',
+                    'saved_password': '',
+                }
+            })
+
     def _login(self):
         self.msg.setText(' ')
         try:
@@ -131,6 +195,7 @@ class LoginDialog(QDialog):
         try:
             user = self.auth.authenticate(username, password)
             self.limiter.reset()
+            self._persist_login(username, password)
             self.accept()
         except Exception as e:
             self.limiter.fail()

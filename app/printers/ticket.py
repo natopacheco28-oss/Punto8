@@ -1,7 +1,4 @@
 from __future__ import annotations
-import ctypes
-import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,7 +11,7 @@ from app.core.settings import load_settings
 
 
 def list_printers() -> list[str]:
-    """Lista todas las impresoras de Windows (USB, red, PDF y Bluetooth instaladas)."""
+    """Lista impresoras instaladas en Windows (USB, red, PDF, etc.)."""
     seen: dict[str, str] = {}
     default_name = ''
 
@@ -47,64 +44,6 @@ def list_printers() -> list[str]:
         canon = seen[default_name.lower()]
         printers = [canon] + [p for p in printers if p != canon]
     return printers
-
-
-def list_bluetooth_com_ports() -> list[dict[str, str]]:
-    """Detecta puertos COM disponibles en Windows (incluyendo impresoras Bluetooth SPP)."""
-    if sys.platform != 'win32':
-        return []
-
-    ports: dict[str, str] = {}
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DEVICEMAP\SERIALCOMM') as key:
-            i = 0
-            while True:
-                try:
-                    _val_name, port_name, _ptype = winreg.EnumValue(key, i)
-                    port_name = str(port_name).strip()
-                    if port_name:
-                        ports[port_name.upper()] = port_name.upper()
-                    i += 1
-                except OSError:
-                    break
-    except Exception:
-        pass
-
-    # Enriquecer con nombres amigables de Bluetooth / Serial PnP
-    try:
-        ps = (
-            "Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | "
-            "Where-Object { $_.Name -match '\\(COM\\d+\\)' } | "
-            "Select-Object -ExpandProperty Name"
-        )
-        out = subprocess.check_output(
-            ['powershell', '-NoProfile', '-Command', ps],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding='utf-8',
-            errors='ignore',
-            timeout=4,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-        )
-        for line in out.splitlines():
-            line = line.strip()
-            m = re.search(r'\((COM\d+)\)', line, re.IGNORECASE)
-            if m:
-                com = m.group(1).upper()
-                ports[com] = line
-    except Exception:
-        pass
-
-    def _sort_key(item):
-        m = re.search(r'(\d+)', item[0])
-        return (int(m.group(1)) if m else 9999, item[0])
-
-    result = []
-    for com, desc in sorted(ports.items(), key=_sort_key):
-        label = desc if desc != com else f"{com} (Puerto Serial / Bluetooth)"
-        result.append({'port': com, 'label': label})
-    return result
 
 
 def paper_width_mm(settings: dict | None = None) -> int:
@@ -200,7 +139,7 @@ def _clean_escpos_text(txt: str) -> bytes:
 
 
 def build_escpos_bytes(text: str, settings: dict | None = None) -> bytes:
-    """Construye flujo ESC/POS estándar compatible con impresoras térmicas USB/Bluetooth 58mm y 80mm."""
+    """Construye flujo ESC/POS estándar compatible con impresoras térmicas instaladas en Windows (USB/red) 58mm y 80mm."""
     s = settings or load_settings()
     pr = s.get('printer', {}) or {}
     buf = bytearray()
@@ -261,101 +200,6 @@ def send_escpos_win32(printer_name: str, data: bytes) -> tuple[bool, str]:
                 win32print.ClosePrinter(handle)
             except Exception:
                 pass
-
-
-def send_escpos_bluetooth_com(port: str, data: bytes, baudrate: int = 9600) -> tuple[bool, str]:
-    """Envía bytes ESC/POS directamente a un puerto COM Bluetooth (SPP) sin drivers extra."""
-    if sys.platform != 'win32':
-        return False, 'Los puertos COM de Windows solo están disponibles en Windows.'
-    port_clean = (port or '').strip().upper()
-    if not port_clean:
-        return False, 'Selecciona un puerto COM Bluetooth (por ejemplo COM4 o COM5).'
-    device_path = port_clean if port_clean.startswith('\\\\.\\') else f'\\\\.\\{port_clean}'
-
-    GENERIC_READ_WRITE = 0xC0000000
-    OPEN_EXISTING = 3
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-
-    class DCB(ctypes.Structure):
-        _fields_ = [
-            ('DCBlength', ctypes.c_uint32),
-            ('BaudRate', ctypes.c_uint32),
-            ('Flags', ctypes.c_uint32),
-            ('wReserved', ctypes.c_uint16),
-            ('XonLim', ctypes.c_uint16),
-            ('XoffLim', ctypes.c_uint16),
-            ('ByteSize', ctypes.c_uint8),
-            ('Parity', ctypes.c_uint8),
-            ('StopBits', ctypes.c_uint8),
-            ('XonChar', ctypes.c_char),
-            ('XoffChar', ctypes.c_char),
-            ('ErrorChar', ctypes.c_char),
-            ('EofChar', ctypes.c_char),
-            ('EvtChar', ctypes.c_char),
-            ('wReserved1', ctypes.c_uint16),
-        ]
-
-    class COMMTIMEOUTS(ctypes.Structure):
-        _fields_ = [
-            ('ReadIntervalTimeout', ctypes.c_uint32),
-            ('ReadTotalTimeoutMultiplier', ctypes.c_uint32),
-            ('ReadTotalTimeoutConstant', ctypes.c_uint32),
-            ('WriteTotalTimeoutMultiplier', ctypes.c_uint32),
-            ('WriteTotalTimeoutConstant', ctypes.c_uint32),
-        ]
-
-    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-    k32.CreateFileW.argtypes = [
-        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
-        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
-    ]
-    k32.CreateFileW.restype = ctypes.c_void_p
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    k32.CloseHandle.restype = ctypes.c_int
-    k32.GetCommState.argtypes = [ctypes.c_void_p, ctypes.POINTER(DCB)]
-    k32.GetCommState.restype = ctypes.c_int
-    k32.SetCommState.argtypes = [ctypes.c_void_p, ctypes.POINTER(DCB)]
-    k32.SetCommState.restype = ctypes.c_int
-    k32.SetCommTimeouts.argtypes = [ctypes.c_void_p, ctypes.POINTER(COMMTIMEOUTS)]
-    k32.SetCommTimeouts.restype = ctypes.c_int
-    k32.WriteFile.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p,
-        ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p,
-    ]
-    k32.WriteFile.restype = ctypes.c_int
-    k32.FlushFileBuffers.argtypes = [ctypes.c_void_p]
-    k32.FlushFileBuffers.restype = ctypes.c_int
-
-    handle = k32.CreateFileW(device_path, GENERIC_READ_WRITE, 0, None, OPEN_EXISTING, 0, None)
-    if handle == INVALID_HANDLE_VALUE or not handle:
-        err = ctypes.get_last_error()
-        return False, (
-            f'No se pudo abrir el puerto {port_clean} (código {err}). '
-            'Verifica que la impresora Bluetooth esté encendida, emparejada y no esté ocupada por otro programa.'
-        )
-    try:
-        dcb = DCB()
-        dcb.DCBlength = ctypes.sizeof(DCB)
-        if k32.GetCommState(handle, ctypes.byref(dcb)):
-            dcb.BaudRate = int(baudrate or 9600)
-            dcb.ByteSize = 8
-            dcb.Parity = 0
-            dcb.StopBits = 0
-            k32.SetCommState(handle, ctypes.byref(dcb))
-
-        timeouts = COMMTIMEOUTS(50, 50, 1000, 10, 5000)
-        k32.SetCommTimeouts(handle, ctypes.byref(timeouts))
-
-        buf = ctypes.create_string_buffer(data, len(data))
-        written = ctypes.c_uint32(0)
-        ok = k32.WriteFile(handle, buf, len(data), ctypes.byref(written), None)
-        if not ok or written.value == 0:
-            err = ctypes.get_last_error()
-            return False, f'Error al escribir en {port_clean} (código {err}).'
-        k32.FlushFileBuffers(handle)
-        return True, f'Ticket enviado por Bluetooth ({port_clean}).'
-    finally:
-        k32.CloseHandle(handle)
 
 
 def _print_gdi_qpainter(*, text: str, settings: dict, logo_path: str | None = None) -> tuple[bool, str]:
@@ -456,12 +300,6 @@ def print_ticket(*, text: str, settings: dict | None = None, logo_path: str | No
     s = settings or load_settings()
     pr = s.get('printer', {}) or {}
     mode = (pr.get('mode') or 'gdi').strip().lower()
-
-    if mode == 'bluetooth_com':
-        port = (pr.get('com_port') or '').strip()
-        baud = int(pr.get('baudrate') or 9600)
-        data = build_escpos_bytes(text, s)
-        return send_escpos_bluetooth_com(port, data, baudrate=baud)
 
     if mode == 'escpos':
         data = build_escpos_bytes(text, s)

@@ -139,14 +139,16 @@ def test_ui_design_and_requirements():
     assert 'QSplitter(Qt.Horizontal)' in mw
     assert 'scrollToBottom()' in mw
 
-    # Soporte impresoras Windows + Bluetooth COM + QPainter sin página de 2000mm
-    assert 'bluetooth_com' in mw and 'list_bluetooth_com_ports' in mw
+    # Soporte impresoras Windows instaladas (USB/red) + QPainter sin página de 2000mm
+    assert 'bluetooth' not in mw.lower()
+    assert 'com_port' not in mw.lower()
     assert 'printer_list' in mw and 'cfg_printer_mode' in mw
     assert '2000' not in ticket_src
-    assert 'send_escpos_bluetooth_com' in ticket_src
     assert 'send_escpos_win32' in ticket_src
-    assert 'mode' in DEFAULTS['printer'] and 'com_port' in DEFAULTS['printer']
-
+    assert 'bluetooth' not in ticket_src.lower()
+    assert 'mode' in DEFAULTS['printer'] and 'com_port' not in DEFAULTS['printer']
+    assert 'login' in DEFAULTS and 'remember' in DEFAULTS['login']
+    assert "Recordar usuario y contrase" in login_src
     # Gráficas de Caja y pestañas de Configuración presentes
     assert 'BarChartWidget' in mw and 'DonutChartWidget' in mw
     assert 'save_settings_section' in mw

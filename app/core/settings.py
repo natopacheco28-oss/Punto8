@@ -22,8 +22,6 @@ DEFAULTS = {
     "printer": {
         "name": "",
         "mode": "gdi",
-        "com_port": "",
-        "baudrate": 9600,
         "paper_width_mm": 80,
         "margin_mm": 2,
         "font_size": 0,
@@ -45,6 +43,11 @@ DEFAULTS = {
     "app": {
         "db_version": 0,
         "installed_at": "",
+    },
+    "login": {
+        "remember": False,
+        "saved_username": "",
+        "saved_password": "",
     },
 }
 
