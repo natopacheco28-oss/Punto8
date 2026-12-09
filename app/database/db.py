@@ -203,6 +203,15 @@ class DB:
         # Lightweight migration for existing installs.
         def cols(table):
             return {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+        # audit_log (older versions had only id,created_at,action,detail)
+        try:
+            acols = cols('audit_log')
+            if 'user_id' not in acols:
+                c.execute("ALTER TABLE audit_log ADD COLUMN user_id INTEGER")
+            if 'username' not in acols:
+                c.execute("ALTER TABLE audit_log ADD COLUMN username TEXT")
+        except Exception:
+            pass
         # products
         pcols = cols("products")
         for name, ddl in {

@@ -17,7 +17,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
-      - run: pyinstaller --noconfirm --clean --windowed --name Punto8 --add-data "assets;assets" main.py
+      - run: pyinstaller --noconfirm --clean --windowed --name Punto8 --icon "assets/punto8.ico" --add-data "assets;assets" main.py
       - uses: actions/upload-artifact@v4
         with:
           name: Punto8-Windows
