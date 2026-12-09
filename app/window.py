@@ -1,4 +1,4 @@
-import csv, os, subprocess
+import csv, os, subprocess, sys
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap, QKeySequence, QShortcut
@@ -10,7 +10,7 @@ class MainWindow(QMainWindow):
  def __init__(self):
   super().__init__();self.db=Database();self.cart=[];self.setWindowTitle('Punto8 | Sistema POS');self.resize(1480,920);self.setMinimumSize(1150,720);self.setStyleSheet(STYLE)
   root=QWidget();h=QHBoxLayout(root);h.setContentsMargins(0,0,0,0);side=QFrame();side.setObjectName('Side');side.setFixedWidth(220);sv=QVBoxLayout(side)
-  logo=QLabel();logo.setAlignment(Qt.AlignCenter);p=QPixmap(str(Path(__file__).resolve().parent.parent/'assets'/'punto8-logo.webp'))
+  logo=QLabel();logo.setAlignment(Qt.AlignCenter);base=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent.parent));p=QPixmap(str(base/'assets'/'punto8-logo.webp'))
   if not p.isNull():logo.setPixmap(p.scaled(185,125,Qt.KeepAspectRatio,Qt.SmoothTransformation))
   else:logo.setText('Punto8')
   sv.addWidget(logo);sv.addWidget(QLabel('SISTEMA POS  •  MXN'));self.tabs=QTabWidget();self.pages={}
