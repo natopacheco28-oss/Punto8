@@ -9,15 +9,18 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QMessageBox, QDialog, QFormLayout,
     QTextEdit, QFileDialog, QInputDialog, QGridLayout, QScrollArea, QSizePolicy,
-    QCheckBox, QDialogButtonBox, QTabWidget
+    QCheckBox, QDialogButtonBox, QTabWidget, QSplitter, QListWidget, QListWidgetItem
 )
 
 from app.core.paths import logo_path, user_logo_path, data_dir
+from app.core.dates import format_clock_es, format_datetime_es
 from app.ui.icons import make_icon
 from app.core.settings import load_settings, save_settings, update_settings
 from app.services.store import StoreService
 from app.auth.service import AuthService
-from app.printers.ticket import list_printers, build_ticket_text, render_ticket_preview, print_ticket
+from app.printers.ticket import (
+    list_printers, list_bluetooth_com_ports, build_ticket_text, render_ticket_preview, print_ticket
+)
 from app.security.crypto import hash_master_key, verify_master_key, RateLimiter, now_iso
 from app.hardware.hwid import compute_hwid
 
@@ -158,7 +161,7 @@ class MainWindow(QMainWindow):
         self._pos_cols = 3
         self._master_limiter = RateLimiter()
         self.setWindowTitle('Punto8 | Sistema POS')
-        self.setMinimumSize(1120, 680)
+        self.setMinimumSize(960, 580)
         screen = QApplication.primaryScreen()
         if screen:
             avail = screen.availableGeometry()
@@ -224,7 +227,7 @@ class MainWindow(QMainWindow):
         h.addWidget(self.sidebar)
 
         main = QWidget(); mainv = QVBoxLayout(main); mainv.setContentsMargins(0,0,0,0); mainv.setSpacing(0)
-        self.topbar = QFrame(); self.topbar.setStyleSheet('background:#FFFFFF; border-bottom:1px solid #DCE5F0;')
+        self.topbar = QFrame(); self.topbar.setObjectName('Topbar'); self.topbar.setStyleSheet('QFrame#Topbar{background:#FFFFFF; border-bottom:1px solid #DCE5F0;}')
         tb = QHBoxLayout(self.topbar); tb.setContentsMargins(26,12,26,12); tb.setSpacing(12)
         self.page_title = QLabel('Resumen'); self.page_title.setObjectName('PageTitle')
         self.page_sub = QLabel(''); self.page_sub.setObjectName('PageSub')
@@ -266,8 +269,7 @@ class MainWindow(QMainWindow):
             self.logo_label.setText('P8'); self.logo_label.setStyleSheet('color:white;font-size:32px;font-weight:800;')
 
     def _update_clock(self):
-        from datetime import datetime
-        self.clock_label.setText(datetime.now().strftime('%a %d %b · %H:%M:%S'))
+        self.clock_label.setText(format_clock_es())
 
     def _refresh_user_label(self):
         u = self.auth.current_user
@@ -373,6 +375,8 @@ class MainWindow(QMainWindow):
                         txt = f"{val:g}"
                     else:
                         txt = f"{val:,.2f}"
+                elif k in ('created_at','opened_at','closed_at') and val:
+                    txt = format_datetime_es(val, with_seconds=False)
                 else:
                     txt = '' if val is None else str(val)
                 item = QTableWidgetItem(txt)
@@ -496,7 +500,7 @@ class MainWindow(QMainWindow):
         w,v = self._page()
         top = QHBoxLayout(); top.setSpacing(10)
         self.pos_search = QLineEdit(); self.pos_search.setPlaceholderText('Buscar producto por nombre, SKU o código de barras... (Enter = agregar)')
-        self.pos_search.setMinimumHeight(46)
+        self.pos_search.setMinimumHeight(42)
         self.pos_search.textChanged.connect(self.refresh_catalog)
         self.pos_search.returnPressed.connect(self._barcode_enter)
         top.addWidget(self.pos_search, 1)
@@ -505,9 +509,13 @@ class MainWindow(QMainWindow):
         top.addWidget(self.pos_count_label)
         v.addLayout(top)
 
-        body = QHBoxLayout(); body.setSpacing(16)
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(10)
+
         # --- Catálogo (izquierda) ---
-        cat_card = self._card(); catv = QVBoxLayout(cat_card); catv.setContentsMargins(16,14,16,14); catv.setSpacing(10)
+        cat_card = self._card(); cat_card.setMinimumWidth(380)
+        catv = QVBoxLayout(cat_card); catv.setContentsMargins(14,12,14,12); catv.setSpacing(8)
         cat_head = QHBoxLayout()
         cat_head.addWidget(self._section('Catálogo de productos'))
         cat_head.addStretch(1)
@@ -515,9 +523,8 @@ class MainWindow(QMainWindow):
         cat_head.addWidget(hint)
         catv.addLayout(cat_head)
 
-        # Barra horizontal de categorías estilo Restaurant Pro
         cat_scroll = QScrollArea(); cat_scroll.setWidgetResizable(True); cat_scroll.setFrameShape(QFrame.NoFrame)
-        cat_scroll.setFixedHeight(44); cat_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        cat_scroll.setFixedHeight(40); cat_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.cat_bar_wrap = QWidget()
         self.cat_bar = QHBoxLayout(self.cat_bar_wrap); self.cat_bar.setContentsMargins(0,0,0,0); self.cat_bar.setSpacing(8)
         self.cat_bar.addStretch(1)
@@ -527,84 +534,90 @@ class MainWindow(QMainWindow):
         self.catalog_scroll = QScrollArea(); self.catalog_scroll.setWidgetResizable(True); self.catalog_scroll.setFrameShape(QFrame.NoFrame)
         self.catalog_scroll.viewport().installEventFilter(self)
         self.catalog_wrap = QWidget(); self.catalog_grid = QGridLayout(self.catalog_wrap)
-        self.catalog_grid.setSpacing(12); self.catalog_grid.setAlignment(Qt.AlignTop|Qt.AlignLeft)
+        self.catalog_grid.setSpacing(10); self.catalog_grid.setAlignment(Qt.AlignTop|Qt.AlignLeft)
         self.catalog_scroll.setWidget(self.catalog_wrap)
         catv.addWidget(self.catalog_scroll, 1)
-        body.addWidget(cat_card, 6)
+        splitter.addWidget(cat_card)
 
-        # --- Venta actual (derecha: ampliada y clara para ver todos los productos seleccionados) ---
-        cart_card = self._card(); cart_card.setMinimumWidth(500)
-        cartv = QVBoxLayout(cart_card); cartv.setContentsMargins(18,14,18,14); cartv.setSpacing(10)
-        head = QHBoxLayout()
+        # --- Venta actual (derecha: tabla amplia y despejada, pie compacto) ---
+        cart_card = self._card(); cart_card.setMinimumWidth(430)
+        cartv = QVBoxLayout(cart_card); cartv.setContentsMargins(16,12,16,12); cartv.setSpacing(8)
+
+        head = QHBoxLayout(); head.setSpacing(8)
         head.addWidget(self._section('Venta actual'))
         head.addStretch(1)
         self.cart_count_label = QLabel('0 artículos'); self.cart_count_label.setObjectName('Badge')
         head.addWidget(self.cart_count_label)
+        clear_top = QPushButton('Vaciar'); clear_top.setProperty('variant','secondary'); clear_top.setProperty('size','sm')
+        clear_top.setIcon(make_icon('close', '#334155', 13)); clear_top.clicked.connect(self.clear_cart)
+        head.addWidget(clear_top)
         cartv.addLayout(head)
 
-        self.cart_table = self._table(['Producto','Cant.','Precio','Importe'], {1: 64, 2: 92, 3: 102})
+        self.cart_table = self._table(['Producto','Cant.','Precio','Importe'], {1: 58, 2: 84, 3: 94})
         self.cart_table.doubleClicked.connect(self._remove_selected_cart)
-        self.cart_table.setMinimumHeight(230)
+        self.cart_table.verticalHeader().setDefaultSectionSize(40)
+        self.cart_table.setMinimumHeight(200)
         self.cart_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        cartv.addWidget(self.cart_table, 4)
+        cartv.addWidget(self.cart_table, 1)
 
-        # Botones rápidos para modificar la fila seleccionada en Venta actual
+        # Tira compacta de cantidad + acciones sobre fila seleccionada
         qty_row = QHBoxLayout(); qty_row.setSpacing(8)
         btn_dec = QPushButton('-1'); btn_dec.setProperty('variant','secondary'); btn_dec.setProperty('size','sm')
         btn_dec.setIcon(make_icon('minus', '#334155', 14)); btn_dec.clicked.connect(self._decrement_selected_cart)
         btn_inc = QPushButton('+1'); btn_inc.setProperty('variant','primary'); btn_inc.setProperty('size','sm')
         btn_inc.setIcon(make_icon('plus', '#FFFFFF', 14)); btn_inc.clicked.connect(self._increment_selected_cart)
-        btn_rm = QPushButton('Quitar artículo'); btn_rm.setProperty('variant','danger'); btn_rm.setProperty('size','sm')
+        btn_rm = QPushButton('Quitar seleccionado'); btn_rm.setProperty('variant','danger'); btn_rm.setProperty('size','sm')
         btn_rm.setIcon(make_icon('trash', '#B91C1C', 14)); btn_rm.clicked.connect(self._remove_selected_cart)
         qty_row.addWidget(btn_dec); qty_row.addWidget(btn_inc); qty_row.addStretch(1); qty_row.addWidget(btn_rm)
         cartv.addLayout(qty_row)
 
-        # Pago en 3 columnas (bien proporcionado, sin apachurrar)
-        pay_grid = QGridLayout(); pay_grid.setSpacing(10)
+        # Pago en 3 columnas compactas
+        pay_grid = QGridLayout(); pay_grid.setHorizontalSpacing(8); pay_grid.setVerticalSpacing(2)
         def _pay_cell(title, widget, col):
-            cell = QVBoxLayout(); cell.setSpacing(3)
             lab = QLabel(title.upper()); lab.setObjectName('MetricName')
-            cell.addWidget(lab); cell.addWidget(widget)
-            pay_grid.addLayout(cell, 0, col)
-        self.discount_spin = QDoubleSpinBox(); self.discount_spin.setPrefix('$ '); self.discount_spin.setMaximum(999999); self.discount_spin.setMinimumHeight(40); self.discount_spin.valueChanged.connect(self._update_total)
-        self.payment_combo = QComboBox(); self.payment_combo.addItems(['Efectivo','Tarjeta','Transferencia']); self.payment_combo.setMinimumHeight(40)
+            pay_grid.addWidget(lab, 0, col)
+            pay_grid.addWidget(widget, 1, col)
+        self.payment_combo = QComboBox(); self.payment_combo.addItems(['Efectivo','Tarjeta','Transferencia']); self.payment_combo.setMinimumHeight(36)
         self.payment_combo.currentTextChanged.connect(self._payment_changed)
-        self.received_spin = QDoubleSpinBox(); self.received_spin.setPrefix('$ '); self.received_spin.setMaximum(99999999); self.received_spin.setMinimumHeight(40); self.received_spin.valueChanged.connect(self._update_change)
-        _pay_cell('Descuento', self.discount_spin, 0)
-        _pay_cell('Pago', self.payment_combo, 1)
-        _pay_cell('Recibido', self.received_spin, 2)
+        self.received_spin = QDoubleSpinBox(); self.received_spin.setPrefix('$ '); self.received_spin.setMaximum(99999999); self.received_spin.setMinimumHeight(36); self.received_spin.valueChanged.connect(self._update_change)
+        self.discount_spin = QDoubleSpinBox(); self.discount_spin.setPrefix('$ '); self.discount_spin.setMaximum(999999); self.discount_spin.setMinimumHeight(36); self.discount_spin.valueChanged.connect(self._update_total)
+        _pay_cell('Pago', self.payment_combo, 0)
+        _pay_cell('Recibido', self.received_spin, 1)
+        _pay_cell('Descuento', self.discount_spin, 2)
         cartv.addLayout(pay_grid)
 
         totals_box = QFrame(); totals_box.setObjectName('TotalsBox'); totals_box.setStyleSheet('QFrame#TotalsBox{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;}')
-        tlay = QHBoxLayout(totals_box); tlay.setContentsMargins(14,8,14,8); tlay.setSpacing(12)
-        self.subtotal_label = QLabel('Subtotal: $ 0.00'); self.subtotal_label.setStyleSheet('font-size:12px;font-weight:700;color:#475569;')
-        self.tax_label = QLabel('Impuesto: $ 0.00'); self.tax_label.setStyleSheet('font-size:12px;font-weight:700;color:#475569;')
-        self.change_label = QLabel('Cambio: $ 0.00'); self.change_label.setStyleSheet('font-size:13px;font-weight:900;color:#059669;')
+        tlay = QHBoxLayout(totals_box); tlay.setContentsMargins(12,6,12,6); tlay.setSpacing(10)
+        self.subtotal_label = QLabel('Subtotal: $ 0.00'); self.subtotal_label.setStyleSheet('font-size:12px;font-weight:700;color:#475569;border:none;background:transparent;')
+        self.tax_label = QLabel('Impuesto: $ 0.00'); self.tax_label.setStyleSheet('font-size:12px;font-weight:700;color:#475569;border:none;background:transparent;')
+        self.change_label = QLabel('Cambio: $ 0.00'); self.change_label.setStyleSheet('font-size:13px;font-weight:900;color:#059669;border:none;background:transparent;')
         tlay.addWidget(self.subtotal_label); tlay.addStretch(1); tlay.addWidget(self.tax_label); tlay.addStretch(1); tlay.addWidget(self.change_label)
         cartv.addWidget(totals_box)
 
+        # Total + Botón COBRAR lado a lado (mucha mayor altura libre para productos seleccionados)
+        pay_bar = QHBoxLayout(); pay_bar.setSpacing(10)
         banner = QFrame(); banner.setObjectName('TotalBanner')
-        blay = QVBoxLayout(banner); blay.setContentsMargins(14,8,14,8); blay.setSpacing(0)
+        blay = QVBoxLayout(banner); blay.setContentsMargins(14,6,14,6); blay.setSpacing(0)
         bsub = QLabel('TOTAL A COBRAR'); bsub.setObjectName('TotalBannerSub'); bsub.setAlignment(Qt.AlignCenter)
         blay.addWidget(bsub)
         self.total_label = QLabel('$ 0.00 MXN'); self.total_label.setObjectName('TotalBannerText'); self.total_label.setAlignment(Qt.AlignCenter)
         blay.addWidget(self.total_label)
-        cartv.addWidget(banner)
-
-        btns = QHBoxLayout(); btns.setSpacing(10)
-        clear = QPushButton('Vaciar venta'); clear.setProperty('variant','secondary'); clear.setProperty('size','lg')
-        clear.setIcon(make_icon('close', '#334155', 16)); clear.setMinimumHeight(48); clear.clicked.connect(self.clear_cart)
         charge = QPushButton('COBRAR  (F10)'); charge.setProperty('variant','success'); charge.setProperty('size','lg')
-        charge.setIcon(make_icon('check', '#FFFFFF', 18)); charge.setMinimumHeight(50); charge.clicked.connect(self.checkout)
-        btns.addWidget(clear, 1); btns.addWidget(charge, 2)
-        cartv.addLayout(btns)
-        body.addWidget(cart_card, 6)
-        v.addLayout(body,1)
+        charge.setIcon(make_icon('check', '#FFFFFF', 18)); charge.setMinimumHeight(54); charge.clicked.connect(self.checkout)
+        pay_bar.addWidget(banner, 5)
+        pay_bar.addWidget(charge, 4)
+        cartv.addLayout(pay_bar)
+
+        splitter.addWidget(cart_card)
+        splitter.setStretchFactor(0, 5)
+        splitter.setStretchFactor(1, 5)
+        splitter.setSizes([580, 540])
+        v.addWidget(splitter, 1)
         return w
 
     def eventFilter(self, obj, event):
         if hasattr(self, 'catalog_scroll') and obj is self.catalog_scroll.viewport() and event.type() == QEvent.Resize:
-            cols = max(2, min(4, max(420, self.catalog_scroll.viewport().width()) // 205))
+            cols = max(2, min(4, max(360, self.catalog_scroll.viewport().width()) // 185))
             if cols != self._pos_cols:
                 self._pos_cols = cols
                 self.refresh_catalog()
@@ -647,13 +660,13 @@ class MainWindow(QMainWindow):
             self.pos_count_label.setText(f"{len(products)} productos")
         if hasattr(self, 'catalog_scroll'):
             vw = max(420, self.catalog_scroll.viewport().width())
-            cols = max(2, min(4, vw // 205))
+            cols = max(2, min(4, vw // 185))
         else:
             cols = 3
         self._pos_cols = cols
         for i,p in enumerate(products):
             accent = _category_color(p.get('category') or 'General')
-            card = QFrame(); card.setObjectName('ProductTile'); card.setMinimumSize(180, 172)
+            card = QFrame(); card.setObjectName('ProductTile'); card.setMinimumSize(160, 158)
             cv = QVBoxLayout(card); cv.setContentsMargins(12,10,12,12); cv.setSpacing(5)
             bar = QFrame(); bar.setFixedHeight(4); bar.setStyleSheet(f'background:{accent}; border:none; border-radius:2px;')
             cv.addWidget(bar)
@@ -731,8 +744,15 @@ class MainWindow(QMainWindow):
             vals = [x['name'], f"{x['quantity']:g}", money(x['price']), money(x['price']*x['quantity'])]
             for j,v in enumerate(vals):
                 item = QTableWidgetItem(v)
+                f = item.font()
+                if j in (0, 3):
+                    f.setBold(True)
+                    item.setFont(f)
+                item.setForeground(QColor('#0F172A'))
                 if j>0: item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
                 self.cart_table.setItem(i,j,item)
+        if self.cart:
+            self.cart_table.scrollToBottom()
         if hasattr(self, 'cart_count_label'):
             n = sum(float(x['quantity']) for x in self.cart)
             self.cart_count_label.setText(f"{n:g} artículos · {len(self.cart)} productos")
@@ -1148,7 +1168,7 @@ class MainWindow(QMainWindow):
             self.cash_metric_labels['expenses'].setText(money(expenses))
             self.cash_metric_labels['expected'].setText(money(expected))
             self.cash_status_badge.setText('SESIÓN DE CAJA ACTIVA')
-            self.cash_detail_rows['opened'].setText(str(s.get('opened_at',''))[:16])
+            self.cash_detail_rows['opened'].setText(format_datetime_es(s.get('opened_at',''), with_seconds=False))
             self.cash_detail_rows['opening'].setText(money(opening))
             self.cash_detail_rows['sales'].setText(money(sales))
             self.cash_detail_rows['incomes'].setText(money(incomes))
@@ -1313,26 +1333,57 @@ class MainWindow(QMainWindow):
 
         # --- Impresora ---
         pr = QWidget(); pl = QFormLayout(pr); pl.setContentsMargins(22,20,22,20); pl.setSpacing(12)
-        pl.addRow(self._section('Impresora de tickets'))
-        p_hint = QLabel('Selecciona la impresora térmica, tamaño de rollo y opciones automáticas al cobrar.')
+        pl.addRow(self._section('Impresora de tickets y Bluetooth'))
+        p_hint = QLabel(
+            'Elige el modo de impresión y selecciona tu impresora de la lista (USB, Wi-Fi o Bluetooth). '
+            'Si usas impresora térmica portátil por Bluetooth sin driver de Windows, elige "Bluetooth / Puerto Serial (COM)".'
+        )
         p_hint.setObjectName('Hint'); p_hint.setWordWrap(True); pl.addRow(p_hint)
-        self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(True); self.cfg_printer.setMinimumHeight(40)
-        self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm', 58); self.cfg_paper.addItem('80 mm', 80); self.cfg_paper.setMinimumHeight(40)
+
+        self.cfg_printer_mode = QComboBox(); self.cfg_printer_mode.setMinimumHeight(40)
+        self.cfg_printer_mode.addItem('Impresora de Windows — Gráfico compatible (USB / Red / Bluetooth)', 'gdi')
+        self.cfg_printer_mode.addItem('Impresora Térmica ESC/POS — Directo RAW (USB / Bluetooth Windows)', 'escpos')
+        self.cfg_printer_mode.addItem('Impresora Bluetooth / Puerto Serial (COM directo)', 'bluetooth_com')
+        self.cfg_printer_mode.currentIndexChanged.connect(self._on_printer_mode_changed)
+
+        self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(False); self.cfg_printer.setMinimumHeight(40)
+        self.cfg_com_port = QComboBox(); self.cfg_com_port.setEditable(True); self.cfg_com_port.setMinimumHeight(40)
+        self.cfg_baudrate = QComboBox(); self.cfg_baudrate.setMinimumHeight(40)
+        for b_rate in (9600, 19200, 38400, 57600, 115200):
+            self.cfg_baudrate.addItem(f'{b_rate} bps', b_rate)
+
+        self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm (32 columnas)', 58); self.cfg_paper.addItem('80 mm (48 columnas)', 80); self.cfg_paper.setMinimumHeight(40)
         self.cfg_margin = QDoubleSpinBox(); self.cfg_margin.setRange(0,20); self.cfg_margin.setSuffix(' mm'); self.cfg_margin.setMinimumHeight(40)
         self.cfg_auto_print = QCheckBox('Imprimir ticket automáticamente al cobrar')
-        self.cfg_print_logo = QCheckBox('Incluir logotipo en ticket (si está disponible)')
-        self.cfg_open_drawer = QCheckBox('Abrir cajón de dinero (si la impresora lo soporta)')
-        for label,wid in [('Impresora',self.cfg_printer),('Ancho de papel',self.cfg_paper),('Margen',self.cfg_margin)]:
-            pl.addRow(label,wid)
+        self.cfg_print_logo = QCheckBox('Incluir logotipo en ticket (modo gráfico Windows)')
+        self.cfg_open_drawer = QCheckBox('Abrir cajón de dinero (en modo térmico ESC/POS / Bluetooth)')
+
+        pl.addRow('Modo de impresión', self.cfg_printer_mode)
+        pl.addRow('Impresora Windows', self.cfg_printer)
+
+        bt_row = QHBoxLayout(); bt_row.setSpacing(8)
+        bt_row.addWidget(self.cfg_com_port, 2)
+        bt_row.addWidget(self.cfg_baudrate, 1)
+        pl.addRow('Puerto Bluetooth (COM)', bt_row)
+
+        self.printer_list = QListWidget()
+        self.printer_list.setMinimumHeight(115)
+        self.printer_list.setMaximumHeight(165)
+        self.printer_list.itemClicked.connect(self._on_printer_list_clicked)
+        pl.addRow('Detectadas', self.printer_list)
+
+        pl.addRow('Ancho de papel', self.cfg_paper)
+        pl.addRow('Margen', self.cfg_margin)
         pl.addRow('', self.cfg_auto_print); pl.addRow('', self.cfg_print_logo); pl.addRow('', self.cfg_open_drawer)
+
         test_row = QHBoxLayout(); test_row.setSpacing(8)
+        refresh_btn = QPushButton('Buscar impresoras y Bluetooth'); refresh_btn.setProperty('variant','orange'); refresh_btn.clicked.connect(self.load_printers)
         test_btn = QPushButton('Probar impresora'); test_btn.setProperty('variant','primary'); test_btn.setIcon(make_icon('printer', '#FFFFFF', 16)); test_btn.clicked.connect(self.test_printer)
         preview_btn = QPushButton('Vista previa ticket'); preview_btn.setProperty('variant','secondary'); preview_btn.clicked.connect(self.preview_ticket)
-        refresh_btn = QPushButton('Actualizar impresoras'); refresh_btn.setProperty('variant','secondary'); refresh_btn.clicked.connect(self.load_printers)
-        for b in (test_btn, preview_btn, refresh_btn):
+        for b in (refresh_btn, test_btn, preview_btn):
             b.setMinimumHeight(42); test_row.addWidget(b)
         test_row.addStretch(1)
-        pl.addRow('Prueba', test_row)
+        pl.addRow('Acciones', test_row)
         pl.addRow('', self._tab_save_button('printer', 'Guardar configuración de impresora'))
         self.settings_tabs.addTab(self._wrap_tab(pr), 'Impresora')
 
@@ -1391,16 +1442,81 @@ class MainWindow(QMainWindow):
         scroll.setWidget(wrap)
         return scroll
 
+    def _on_printer_mode_changed(self):
+        mode = self.cfg_printer_mode.currentData() or 'gdi'
+        is_bt = (mode == 'bluetooth_com')
+        self.cfg_printer.setEnabled(not is_bt)
+        self.cfg_com_port.setEnabled(is_bt)
+        self.cfg_baudrate.setEnabled(is_bt)
+        self.cfg_print_logo.setEnabled(mode == 'gdi')
+
+    def _on_printer_list_clicked(self, item):
+        kind = item.data(Qt.UserRole)
+        val = item.data(Qt.UserRole + 1)
+        if kind == 'com':
+            idx_m = self.cfg_printer_mode.findData('bluetooth_com')
+            if idx_m >= 0:
+                self.cfg_printer_mode.setCurrentIndex(idx_m)
+            idx_c = self.cfg_com_port.findData(val)
+            if idx_c >= 0:
+                self.cfg_com_port.setCurrentIndex(idx_c)
+            else:
+                self.cfg_com_port.setEditText(str(val))
+        elif kind == 'win':
+            if (self.cfg_printer_mode.currentData() or 'gdi') == 'bluetooth_com':
+                idx_m = self.cfg_printer_mode.findData('gdi')
+                if idx_m >= 0:
+                    self.cfg_printer_mode.setCurrentIndex(idx_m)
+            idx_p = self.cfg_printer.findData(val)
+            if idx_p >= 0:
+                self.cfg_printer.setCurrentIndex(idx_p)
+
     def load_printers(self):
         printers = list_printers()
-        current = self.cfg_printer.currentText()
+        com_ports = list_bluetooth_com_ports()
+        cur_pr = self.cfg_printer.currentData() if self.cfg_printer.currentIndex() >= 0 else ''
+        cur_com = (self.cfg_com_port.currentData() or self.cfg_com_port.currentText()).strip()
+
         self.cfg_printer.clear()
-        self.cfg_printer.addItem('') # default
-        for p in printers: self.cfg_printer.addItem(p)
-        if current:
-            idx = self.cfg_printer.findText(current)
-            if idx >= 0: self.cfg_printer.setCurrentIndex(idx)
-            else: self.cfg_printer.setEditText(current)
+        self.cfg_printer.addItem('(Impresora predeterminada de Windows)', '')
+        for p in printers:
+            self.cfg_printer.addItem(p, p)
+        if cur_pr:
+            idx = self.cfg_printer.findData(cur_pr)
+            if idx >= 0:
+                self.cfg_printer.setCurrentIndex(idx)
+            else:
+                self.cfg_printer.addItem(cur_pr, cur_pr)
+                self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
+
+        self.cfg_com_port.clear()
+        if not com_ports:
+            self.cfg_com_port.addItem('(Sin puertos COM detectados - puedes escribir ej. COM4)', '')
+        for cp in com_ports:
+            self.cfg_com_port.addItem(cp['label'], cp['port'])
+        if cur_com:
+            idx = self.cfg_com_port.findData(cur_com.upper())
+            if idx >= 0:
+                self.cfg_com_port.setCurrentIndex(idx)
+            else:
+                self.cfg_com_port.setEditText(cur_com)
+
+        if hasattr(self, 'printer_list'):
+            self.printer_list.clear()
+            for p in printers:
+                it = QListWidgetItem(f"[Windows]  {p}")
+                it.setData(Qt.UserRole, 'win')
+                it.setData(Qt.UserRole + 1, p)
+                self.printer_list.addItem(it)
+            for cp in com_ports:
+                it = QListWidgetItem(f"[Bluetooth / Serial]  {cp['label']}")
+                it.setData(Qt.UserRole, 'com')
+                it.setData(Qt.UserRole + 1, cp['port'])
+                self.printer_list.addItem(it)
+            if self.printer_list.count() == 0:
+                empty_it = QListWidgetItem('No se detectaron impresoras todavía. Haz clic en "Buscar impresoras y Bluetooth".')
+                empty_it.setFlags(Qt.NoItemFlags)
+                self.printer_list.addItem(empty_it)
 
     def refresh_settings(self):
         self.settings = load_settings()
@@ -1420,15 +1536,36 @@ class MainWindow(QMainWindow):
         self._update_logo_preview(b.get('logo_path',''))
         pr = self.settings.get('printer',{})
         self.load_printers()
-        idx = self.cfg_printer.findText(pr.get('name',''))
-        if idx >= 0: self.cfg_printer.setCurrentIndex(idx)
-        else: self.cfg_printer.setEditText(pr.get('name',''))
+        idx_m = self.cfg_printer_mode.findData(pr.get('mode', 'gdi'))
+        if idx_m >= 0:
+            self.cfg_printer_mode.setCurrentIndex(idx_m)
+        pname = (pr.get('name') or '').strip()
+        if pname:
+            idx = self.cfg_printer.findData(pname)
+            if idx >= 0:
+                self.cfg_printer.setCurrentIndex(idx)
+            else:
+                self.cfg_printer.addItem(pname, pname)
+                self.cfg_printer.setCurrentIndex(self.cfg_printer.count() - 1)
+        else:
+            self.cfg_printer.setCurrentIndex(0)
+        com_p = (pr.get('com_port') or '').strip().upper()
+        if com_p:
+            idx_c = self.cfg_com_port.findData(com_p)
+            if idx_c >= 0:
+                self.cfg_com_port.setCurrentIndex(idx_c)
+            else:
+                self.cfg_com_port.setEditText(com_p)
+        idx_b = self.cfg_baudrate.findData(int(pr.get('baudrate', 9600)))
+        if idx_b >= 0:
+            self.cfg_baudrate.setCurrentIndex(idx_b)
         i = self.cfg_paper.findData(int(pr.get('paper_width_mm',80)))
         if i>=0: self.cfg_paper.setCurrentIndex(i)
         self.cfg_margin.setValue(float(pr.get('margin_mm',2)))
         self.cfg_auto_print.setChecked(bool(pr.get('auto_print', True)))
         self.cfg_print_logo.setChecked(bool(pr.get('print_logo', True)))
         self.cfg_open_drawer.setChecked(bool(pr.get('open_cash_drawer', False)))
+        self._on_printer_mode_changed()
         tax = self.settings.get('tax',{})
         self.cfg_tax_enabled.setChecked(bool(tax.get('enabled', False)))
         self.cfg_tax_rate.setValue(float(tax.get('rate',0)))
@@ -1483,14 +1620,7 @@ class MainWindow(QMainWindow):
             data['business'] = b
             msg = 'Ticket y logotipo guardados.'
         elif section == 'printer':
-            data['printer'] = {
-                'name': self.cfg_printer.currentText().strip(),
-                'paper_width_mm': int(self.cfg_paper.currentData() or 80),
-                'margin_mm': float(self.cfg_margin.value()),
-                'print_logo': self.cfg_print_logo.isChecked(),
-                'auto_print': self.cfg_auto_print.isChecked(),
-                'open_cash_drawer': self.cfg_open_drawer.isChecked(),
-            }
+            data['printer'] = self._collect_printer_settings()
             msg = 'Configuración de impresora guardada.'
         elif section == 'tax':
             data['tax'] = {
@@ -1527,14 +1657,7 @@ class MainWindow(QMainWindow):
                     'logo_path': self.cfg_logo_path.text().strip(),
                 }
             elif sec == 'printer':
-                data['printer'] = {
-                    'name': self.cfg_printer.currentText().strip(),
-                    'paper_width_mm': int(self.cfg_paper.currentData() or 80),
-                    'margin_mm': float(self.cfg_margin.value()),
-                    'print_logo': self.cfg_print_logo.isChecked(),
-                    'auto_print': self.cfg_auto_print.isChecked(),
-                    'open_cash_drawer': self.cfg_open_drawer.isChecked(),
-                }
+                data['printer'] = self._collect_printer_settings()
             elif sec == 'tax':
                 data['tax'] = {
                     'enabled': self.cfg_tax_enabled.isChecked(),
@@ -1579,10 +1702,13 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self,'Restaurar', str(e))
 
     def _sample_ticket(self):
-        business = load_settings().get('business',{})
+        s = load_settings()
+        if hasattr(self, 'cfg_paper'):
+            s.setdefault('printer', {})['paper_width_mm'] = int(self.cfg_paper.currentData() or 80)
+        business = s.get('business', {})
         sale = {'ticket':'P8-DEMO-0001','created_at':now_iso(),'subtotal':100.0,'discount':0.0,'tax':0.0,'total':100.0,'payment_method':'Efectivo','received':100.0,'change_due':0.0}
         items = [{'name':'Producto demo','quantity':1,'unit_price':100.0,'line_total':100.0}]
-        return build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer='')
+        return build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer='', settings=s)
 
     def preview_ticket(self):
         text = self._sample_ticket()
@@ -1593,13 +1719,29 @@ class MainWindow(QMainWindow):
         close = QPushButton('Cerrar'); close.clicked.connect(dlg.accept); v.addWidget(close)
         dlg.exec()
 
+    def _collect_printer_settings(self):
+        pr_name = self.cfg_printer.currentData()
+        if pr_name is None:
+            pr_name = ''
+        com_val = self.cfg_com_port.currentData()
+        if not com_val:
+            txt = self.cfg_com_port.currentText().strip()
+            com_val = '' if txt.startswith('(') else txt
+        return {
+            'name': str(pr_name).strip(),
+            'mode': str(self.cfg_printer_mode.currentData() or 'gdi'),
+            'com_port': str(com_val).strip().upper(),
+            'baudrate': int(self.cfg_baudrate.currentData() or 9600),
+            'paper_width_mm': int(self.cfg_paper.currentData() or 80),
+            'margin_mm': float(self.cfg_margin.value()),
+            'print_logo': self.cfg_print_logo.isChecked(),
+            'auto_print': self.cfg_auto_print.isChecked(),
+            'open_cash_drawer': self.cfg_open_drawer.isChecked(),
+        }
+
     def test_printer(self):
-        # save printer selection into temp settings used for print
         s = load_settings()
-        s['printer']['name'] = self.cfg_printer.currentText().strip()
-        s['printer']['paper_width_mm'] = int(self.cfg_paper.currentData() or 80)
-        s['printer']['margin_mm'] = float(self.cfg_margin.value())
-        s['printer']['print_logo'] = self.cfg_print_logo.isChecked()
+        s['printer'] = self._collect_printer_settings()
         save_settings(s); self.settings = s
         logo = self.settings.get('business',{}).get('logo_path') or str(user_logo_path())
         ok, msg = print_ticket(text=self._sample_ticket(), settings=s, logo_path=logo, parent=self)
@@ -1755,10 +1897,12 @@ class TicketDialog(QDialog):
         super().__init__(parent)
         self.text=text; self.sale=sale; self.items=items; self.settings=settings
         self.setWindowTitle(f"Venta completada - {sale.get('ticket','')}")
-        self.resize(520,680)
+        self.setMinimumSize(420, 480)
+        self.resize(480, 620)
         v = QVBoxLayout(self)
         title = QLabel('Venta completada'); title.setObjectName('PageTitle'); v.addWidget(title)
-        info = QLabel(f"Ticket: {sale.get('ticket','')}\nTotal: {money(sale.get('total',0))}    ·    Cambio: {money(sale.get('change_due',0))}    ·    Pago: {sale.get('payment_method','')}")
+        dt_es = format_datetime_es(sale.get('created_at', ''), with_seconds=False)
+        info = QLabel(f"Ticket: {sale.get('ticket','')}    ·    {dt_es}\nTotal: {money(sale.get('total',0))}    ·    Cambio: {money(sale.get('change_due',0))}    ·    Pago: {sale.get('payment_method','')}")
         info.setObjectName('Hint'); v.addWidget(info)
         self.preview = QTextEdit(); self.preview.setReadOnly(True); self.preview.setPlainText(text)
         self.preview.setStyleSheet('font-family: Consolas, monospace; font-size: 12px; background:white;')
@@ -1769,7 +1913,8 @@ class TicketDialog(QDialog):
         row.addWidget(print_btn); row.addWidget(close); row.addStretch(1)
         v.addLayout(row)
         # auto print
-        if (settings.get('printer',{}) or {}).get('auto_print', True) and (settings.get('printer',{}) or {}).get('name'):
+        pr_cfg = settings.get('printer', {}) or {}
+        if pr_cfg.get('auto_print', True) and (pr_cfg.get('name') or pr_cfg.get('mode') == 'bluetooth_com'):
             QTimer.singleShot(200, self.do_print)
 
     def do_print(self):
