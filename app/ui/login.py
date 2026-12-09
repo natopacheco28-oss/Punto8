@@ -1,0 +1,134 @@
+from __future__ import annotations
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap, QIcon
+from PySide6.QtWidgets import (
+    QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QFrame, QMessageBox, QCheckBox
+)
+
+from app.core.paths import logo_path
+from app.security.crypto import RateLimiter
+
+
+class LoginDialog(QDialog):
+    authenticated = Signal(object)
+
+    def __init__(self, auth_service, parent=None):
+        super().__init__(parent)
+        self.auth = auth_service
+        self.limiter = RateLimiter()
+        self.setWindowTitle('Punto8 - Iniciar sesión')
+        self.setModal(True)
+        self.setMinimumSize(520, 620)
+        self.resize(560, 680)
+        self._build()
+
+    def _build(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 28, 28, 28)
+        root.setSpacing(0)
+
+        card = QFrame()
+        card.setObjectName('LoginCard')
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(36, 32, 36, 32)
+        lay.setSpacing(14)
+
+        logo = QLabel()
+        logo.setAlignment(Qt.AlignCenter)
+        p = QPixmap(str(logo_path()))
+        if not p.isNull():
+            logo.setPixmap(p.scaled(180, 130, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            logo.setText('PUNTO8')
+            logo.setStyleSheet('font-size:34px;font-weight:800;color:#172033;')
+        lay.addWidget(logo)
+
+        title = QLabel('Bienvenido a Punto8')
+        title.setObjectName('LoginTitle')
+        title.setAlignment(Qt.AlignCenter)
+        lay.addWidget(title)
+
+        sub = QLabel('Ingresa tus credenciales para continuar')
+        sub.setObjectName('LoginSub')
+        sub.setAlignment(Qt.AlignCenter)
+        lay.addWidget(sub)
+
+        lay.addSpacing(10)
+        lay.addWidget(QLabel('Usuario'))
+        self.user_input = QLineEdit()
+        self.user_input.setPlaceholderText('Nombre de usuario')
+        self.user_input.setMinimumHeight(42)
+        lay.addWidget(self.user_input)
+
+        lay.addWidget(QLabel('Contraseña'))
+        pw_row = QHBoxLayout()
+        self.pass_input = QLineEdit()
+        self.pass_input.setPlaceholderText('Contraseña')
+        self.pass_input.setEchoMode(QLineEdit.Password)
+        self.pass_input.setMinimumHeight(42)
+        self.pass_input.returnPressed.connect(self._login)
+        pw_row.addWidget(self.pass_input, 1)
+        self.toggle_pw = QPushButton('Mostrar')
+        self.toggle_pw.setFixedWidth(90)
+        self.toggle_pw.setMinimumHeight(42)
+        self.toggle_pw.clicked.connect(self._toggle_password)
+        pw_row.addWidget(self.toggle_pw)
+        lay.addLayout(pw_row)
+
+        self.msg = QLabel(' ')
+        self.msg.setObjectName('Hint')
+        self.msg.setWordWrap(True)
+        self.msg.setStyleSheet('color:#C53030; min-height:18px;')
+        lay.addWidget(self.msg)
+
+        self.btn = QPushButton('Iniciar sesión')
+        self.btn.setProperty('variant', 'primary')
+        self.btn.setMinimumHeight(46)
+        self.btn.clicked.connect(self._login)
+        lay.addWidget(self.btn)
+
+        lay.addSpacing(8)
+        foot = QLabel('Punto8 · Sistema POS profesional')
+        foot.setAlignment(Qt.AlignCenter)
+        foot.setObjectName('Hint')
+        lay.addWidget(foot)
+
+        root.addStretch(1)
+        root.addWidget(card)
+        root.addStretch(1)
+
+    def _toggle_password(self):
+        if self.pass_input.echoMode() == QLineEdit.Password:
+            self.pass_input.setEchoMode(QLineEdit.Normal)
+            self.toggle_pw.setText('Ocultar')
+        else:
+            self.pass_input.setEchoMode(QLineEdit.Password)
+            self.toggle_pw.setText('Mostrar')
+
+    def _login(self):
+        self.msg.setText(' ')
+        try:
+            self.limiter.check()
+        except Exception as e:
+            self.msg.setText(str(e))
+            return
+        username = self.user_input.text().strip()
+        password = self.pass_input.text()
+        if not username or not password:
+            self.msg.setText('Ingresa usuario y contraseña.')
+            return
+        self.btn.setEnabled(False)
+        self.btn.setText('Verificando...')
+        try:
+            user = self.auth.authenticate(username, password)
+            self.limiter.reset()
+            self.accept()
+        except Exception as e:
+            self.limiter.fail()
+            self.msg.setText(str(e))
+            self.pass_input.selectAll()
+            self.pass_input.setFocus()
+        finally:
+            self.btn.setEnabled(True)
+            self.btn.setText('Iniciar sesión')
