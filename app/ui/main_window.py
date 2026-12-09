@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QMessageBox, QDialog, QFormLayout,
     QTextEdit, QFileDialog, QInputDialog, QGridLayout, QScrollArea, QSizePolicy,
-    QCheckBox, QDialogButtonBox
+    QCheckBox, QDialogButtonBox, QTabWidget
 )
 
 from app.core.paths import logo_path, user_logo_path, data_dir
@@ -36,7 +36,7 @@ class MainWindow(QMainWindow):
         self._master_limiter = RateLimiter()
         self.setWindowTitle('Punto8 | Sistema POS')
         self.resize(1500, 920)
-        self.setMinimumSize(1180, 720)
+        self.setMinimumSize(1280, 760)
         self._build_ui()
         self._setup_shortcuts()
         self.refresh_all()
@@ -47,16 +47,16 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         h = QHBoxLayout(root); h.setContentsMargins(0,0,0,0); h.setSpacing(0)
 
-        self.sidebar = QFrame(); self.sidebar.setObjectName('Sidebar'); self.sidebar.setFixedWidth(240)
-        sv = QVBoxLayout(self.sidebar); sv.setContentsMargins(16,18,16,18); sv.setSpacing(8)
+        self.sidebar = QFrame(); self.sidebar.setObjectName('Sidebar'); self.sidebar.setFixedWidth(250)
+        sv = QVBoxLayout(self.sidebar); sv.setContentsMargins(16,22,16,18); sv.setSpacing(8)
 
         self.logo_label = QLabel(); self.logo_label.setAlignment(Qt.AlignCenter)
         self._load_brand_logo()
         sv.addWidget(self.logo_label)
         brand = QLabel('PUNTO8'); brand.setObjectName('BrandTitle'); brand.setAlignment(Qt.AlignCenter)
-        sub = QLabel('SISTEMA POS PROFESIONAL'); sub.setObjectName('BrandSub'); sub.setAlignment(Qt.AlignCenter)
+        sub = QLabel('SISTEMA PUNTO DE VENTA'); sub.setObjectName('BrandSub'); sub.setAlignment(Qt.AlignCenter)
         sv.addWidget(brand); sv.addWidget(sub)
-        sv.addSpacing(10)
+        sv.addSpacing(16)
 
         self.nav_buttons = {}
         nav_items = [
@@ -65,7 +65,6 @@ class MainWindow(QMainWindow):
             ('products','Productos'),
             ('inventory','Inventario'),
             ('purchases','Compras'),
-            ('customers','Clientes'),
             ('suppliers','Proveedores'),
             ('cash','Caja'),
             ('reports','Reportes'),
@@ -86,17 +85,15 @@ class MainWindow(QMainWindow):
         h.addWidget(self.sidebar)
 
         main = QWidget(); mainv = QVBoxLayout(main); mainv.setContentsMargins(0,0,0,0); mainv.setSpacing(0)
-        self.topbar = QFrame(); self.topbar.setStyleSheet('background:white; border-bottom:1px solid #E4E9F0;')
-        tb = QHBoxLayout(self.topbar); tb.setContentsMargins(24,14,24,14)
+        self.topbar = QFrame(); self.topbar.setStyleSheet('background:#FFFFFF; border-bottom:1px solid #DCE5F0;')
+        tb = QHBoxLayout(self.topbar); tb.setContentsMargins(28,16,28,16)
         self.page_title = QLabel('Resumen'); self.page_title.setObjectName('PageTitle')
         self.page_sub = QLabel(''); self.page_sub.setObjectName('PageSub')
         tl = QVBoxLayout(); tl.setSpacing(2); tl.addWidget(self.page_title); tl.addWidget(self.page_sub)
         tb.addLayout(tl); tb.addStretch(1)
-        self.edit_badge = QLabel('Modo edición'); self.edit_badge.setVisible(False)
-        self.edit_badge.setStyleSheet('background:#FDF3D7;color:#975A16;border:1px solid #F6E05E;border-radius:10px;padding:6px 10px;font-weight:700;')
+        self.edit_badge = QLabel('Modo edición activo'); self.edit_badge.setVisible(False)
+        self.edit_badge.setStyleSheet('background:#FFF7DB;color:#9A6700;border:1px solid #F2D78A;border-radius:10px;padding:8px 12px;font-weight:800;')
         tb.addWidget(self.edit_badge)
-        self.status_chip = QLabel(''); self.status_chip.setObjectName('Hint')
-        tb.addWidget(self.status_chip)
         mainv.addWidget(self.topbar)
 
         self.stack = QStackedWidget(); mainv.addWidget(self.stack,1)
@@ -126,8 +123,7 @@ class MainWindow(QMainWindow):
     def _refresh_user_label(self):
         u = self.auth.current_user
         if u:
-            role = {'developer':'Desarrollador','admin':'Administrador','cashier':'Cajero'}.get(u.role, u.role)
-            self.user_label.setText(f"{u.display_name}\n{role}")
+            self.user_label.setText(u.display_name or u.username)
 
     def _setup_shortcuts(self):
         QShortcut(QKeySequence('F10'), self, activated=self.checkout)
@@ -146,9 +142,8 @@ class MainWindow(QMainWindow):
             'products':('Productos','Catálogo, precios, costos e imágenes'),
             'inventory':('Inventario','Entradas, salidas, ajustes y trazabilidad'),
             'purchases':('Compras','Recepción de mercancía y actualización de existencias'),
-            'customers':('Clientes','Directorio y seguimiento de clientes'),
             'suppliers':('Proveedores','Directorio de proveedores'),
-            'cash':('Caja','Apertura, movimientos y arqueo'),
+            'cash':('Caja','Control de ingresos, salidas y cortes'),
             'reports':('Reportes','Historial, indicadores y exportación'),
             'settings':('Configuración','Datos del negocio, impresora y respaldos'),
         }
@@ -160,7 +155,6 @@ class MainWindow(QMainWindow):
         if key == 'products': self.refresh_products()
         if key == 'inventory': self.refresh_inventory()
         if key == 'purchases': self.refresh_purchases()
-        if key == 'customers': self.refresh_contacts('customers')
         if key == 'suppliers': self.refresh_contacts('suppliers')
         if key == 'cash': self.refresh_cash()
         if key == 'reports': self.refresh_reports()
@@ -184,6 +178,8 @@ class MainWindow(QMainWindow):
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         t.setAlternatingRowColors(True)
         t.setShowGrid(False)
+        t.setWordWrap(False)
+        t.verticalHeader().setDefaultSectionSize(38)
         return t
 
     def _fill(self, table, rows, keys):
@@ -218,7 +214,6 @@ class MainWindow(QMainWindow):
             ('products', self._build_products),
             ('inventory', self._build_inventory),
             ('purchases', self._build_purchases),
-            ('customers', lambda: self._build_contacts('customers')),
             ('suppliers', lambda: self._build_contacts('suppliers')),
             ('cash', self._build_cash),
             ('reports', self._build_reports),
@@ -274,69 +269,61 @@ class MainWindow(QMainWindow):
         w,v = self._page()
         top = QHBoxLayout(); top.setSpacing(10)
         self.pos_search = QLineEdit(); self.pos_search.setPlaceholderText('Buscar por nombre, SKU o código de barras...')
+        self.pos_search.setMinimumHeight(42)
         self.pos_search.textChanged.connect(self.refresh_catalog)
         self.pos_search.returnPressed.connect(self._barcode_enter)
-        top.addWidget(self.pos_search, 2)
-        top.addWidget(QLabel('Cliente'))
-        self.pos_customer = QComboBox(); self.pos_customer.setMinimumWidth(220)
-        top.addWidget(self.pos_customer,1)
+        top.addWidget(self.pos_search, 1)
         v.addLayout(top)
 
-        body = QHBoxLayout(); body.setSpacing(14)
-        cat_card = self._card(); catv = QVBoxLayout(cat_card); catv.setContentsMargins(14,14,14,14)
+        body = QHBoxLayout(); body.setSpacing(16)
+        cat_card = self._card(); catv = QVBoxLayout(cat_card); catv.setContentsMargins(16,16,16,16); catv.setSpacing(10)
         catv.addWidget(self._section('Productos'))
         scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
         self.catalog_wrap = QWidget(); self.catalog_grid = QGridLayout(self.catalog_wrap)
         self.catalog_grid.setSpacing(12); self.catalog_grid.setAlignment(Qt.AlignTop|Qt.AlignLeft)
         scroll.setWidget(self.catalog_wrap)
         catv.addWidget(scroll,1)
-        body.addWidget(cat_card, 3)
+        body.addWidget(cat_card, 5)
 
-        cart_card = self._card(); cartv = QVBoxLayout(cart_card); cartv.setContentsMargins(16,16,16,16); cartv.setSpacing(10)
+        cart_card = self._card(); cartv = QVBoxLayout(cart_card); cartv.setContentsMargins(18,18,18,18); cartv.setSpacing(12)
         cartv.addWidget(self._section('Venta actual'))
         self.cart_table = self._table(['Producto','Cant.','Precio','Importe'])
         self.cart_table.doubleClicked.connect(self._remove_selected_cart)
-        cartv.addWidget(self.cart_table,1)
+        self.cart_table.setMinimumHeight(320)
+        cartv.addWidget(self.cart_table,2)
 
-        form = QFormLayout(); form.setLabelAlignment(Qt.AlignLeft)
-        self.discount_spin = QDoubleSpinBox(); self.discount_spin.setPrefix('$ '); self.discount_spin.setMaximum(999999); self.discount_spin.valueChanged.connect(self._update_total)
+        form = QFormLayout(); form.setLabelAlignment(Qt.AlignLeft); form.setVerticalSpacing(10); form.setHorizontalSpacing(14)
+        self.discount_spin = QDoubleSpinBox(); self.discount_spin.setPrefix('$ '); self.discount_spin.setMaximum(999999); self.discount_spin.setMinimumHeight(38); self.discount_spin.valueChanged.connect(self._update_total)
         form.addRow('Descuento', self.discount_spin)
-        self.payment_combo = QComboBox(); self.payment_combo.addItems(['Efectivo','Tarjeta','Transferencia'])
+        self.payment_combo = QComboBox(); self.payment_combo.addItems(['Efectivo','Tarjeta','Transferencia']); self.payment_combo.setMinimumHeight(38)
         self.payment_combo.currentTextChanged.connect(self._payment_changed)
         form.addRow('Pago', self.payment_combo)
-        self.received_spin = QDoubleSpinBox(); self.received_spin.setPrefix('$ '); self.received_spin.setMaximum(99999999); self.received_spin.valueChanged.connect(self._update_change)
+        self.received_spin = QDoubleSpinBox(); self.received_spin.setPrefix('$ '); self.received_spin.setMaximum(99999999); self.received_spin.setMinimumHeight(38); self.received_spin.valueChanged.connect(self._update_change)
         form.addRow('Recibido', self.received_spin)
         cartv.addLayout(form)
 
+        totals_box = QFrame(); totals_box.setStyleSheet('QFrame{background:#F8FAFC;border:1px solid #E4E9F0;border-radius:12px;}')
+        tlay = QVBoxLayout(totals_box); tlay.setContentsMargins(14,12,14,12); tlay.setSpacing(4)
         self.subtotal_label = QLabel('Subtotal: $ 0.00'); self.subtotal_label.setObjectName('Hint')
         self.tax_label = QLabel('Impuesto: $ 0.00'); self.tax_label.setObjectName('Hint')
-        self.change_label = QLabel('Cambio: $ 0.00'); self.change_label.setObjectName('Hint')
-        cartv.addWidget(self.subtotal_label); cartv.addWidget(self.tax_label); cartv.addWidget(self.change_label)
-        self.total_label = QLabel('TOTAL $ 0.00 MXN'); self.total_label.setStyleSheet('font-size:30px;font-weight:800;color:#D6A23A;')
+        self.change_label = QLabel('Cambio: $ 0.00'); self.change_label.setStyleSheet('color:#475569;font-size:13px;font-weight:600;')
+        tlay.addWidget(self.subtotal_label); tlay.addWidget(self.tax_label); tlay.addWidget(self.change_label)
+        cartv.addWidget(totals_box)
+
+        self.total_label = QLabel('TOTAL $ 0.00 MXN'); self.total_label.setStyleSheet('font-size:34px;font-weight:800;color:#B7791F; padding:6px 2px;')
         cartv.addWidget(self.total_label)
 
-        btns = QHBoxLayout()
-        clear = QPushButton('Vaciar'); clear.clicked.connect(self.clear_cart)
-        charge = QPushButton('Cobrar (F10)'); charge.setProperty('variant','primary'); charge.setMinimumHeight(46); charge.clicked.connect(self.checkout)
-        btns.addWidget(clear); btns.addWidget(charge,1)
+        btns = QHBoxLayout(); btns.setSpacing(10)
+        clear = QPushButton('Vaciar venta'); clear.setMinimumHeight(46); clear.clicked.connect(self.clear_cart)
+        charge = QPushButton('COBRAR  (F10)'); charge.setProperty('variant','primary'); charge.setMinimumHeight(50); charge.clicked.connect(self.checkout)
+        btns.addWidget(clear,1); btns.addWidget(charge,2)
         cartv.addLayout(btns)
-        body.addWidget(cart_card, 2)
+        body.addWidget(cart_card, 4)
         v.addLayout(body,1)
         return w
 
     def refresh_pos(self):
-        self._reload_customers_combo()
         self.refresh_catalog()
-
-    def _reload_customers_combo(self):
-        current = self.pos_customer.currentData() if hasattr(self,'pos_customer') else None
-        self.pos_customer.blockSignals(True)
-        self.pos_customer.clear(); self.pos_customer.addItem('Público en general', None)
-        for c in self.store.list_contacts('customers'):
-            self.pos_customer.addItem(c['name'], c['id'])
-        idx = self.pos_customer.findData(current)
-        if idx >= 0: self.pos_customer.setCurrentIndex(idx)
-        self.pos_customer.blockSignals(False)
 
     def refresh_catalog(self):
         while self.catalog_grid.count():
@@ -449,20 +436,18 @@ class MainWindow(QMainWindow):
             received = val
         if payment == 'Efectivo' and received < self.total:
             QMessageBox.warning(self,'Pago','El efectivo recibido no cubre el total.'); return
-        customer = self.pos_customer.currentData()
         try:
             tax_rate = float((self.settings.get('tax',{}) or {}).get('rate') or 0) / 100.0
             tax_enabled = bool((self.settings.get('tax',{}) or {}).get('enabled'))
             included = bool((self.settings.get('tax',{}) or {}).get('included_in_price', True))
-            result = self.store.checkout(self.cart, payment, received, customer=customer, discount=float(self.discount_spin.value() or 0),
+            result = self.store.checkout(self.cart, payment, received, customer=None, discount=float(self.discount_spin.value() or 0),
                                          tax_rate=(tax_rate if tax_enabled else 0), tax_included=included,
                                          user=self.auth.current_user)
         except Exception as e:
             QMessageBox.critical(self,'No se pudo cobrar', str(e)); return
         sale = result['sale']; items = result['items']
         business = self.settings.get('business',{})
-        customer_name = self.pos_customer.currentText() if customer else ''
-        ticket_text = build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer=customer_name)
+        ticket_text = build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer='')
         self.clear_cart(); self.refresh_all()
         dlg = TicketDialog(ticket_text, sale, items, self.settings, parent=self)
         dlg.exec()
@@ -669,7 +654,7 @@ class MainWindow(QMainWindow):
         try:
             self.store.save_contact(table, data, cid=(row['id'] if row else None), user=self.auth.current_user)
             self.refresh_contacts(table)
-            if table=='customers': self._reload_customers_combo()
+            pass
         except Exception as e:
             QMessageBox.critical(self,'Contacto', str(e))
 
@@ -688,28 +673,97 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self,'Confirmar', f"¿Desactivar '{row['name']}'?" ) != QMessageBox.Yes: return
         self.store.delete_contact(table, cid, user=self.auth.current_user)
         self.refresh_contacts(table)
-        if table=='customers': self._reload_customers_combo()
+
 
     # ---------- Cash ----------
     def _build_cash(self):
         w,v = self._page()
-        bar = QHBoxLayout()
-        for text, fn, variant in [('Abrir caja', self.cash_open,'primary'), ('Entrada / retiro', self.cash_move,'secondary'), ('Cerrar caja', self.cash_close,'danger')]:
-            b=QPushButton(text); b.setProperty('variant',variant); b.clicked.connect(fn); bar.addWidget(b)
-        bar.addStretch(1); v.addLayout(bar)
-        self.cash_status = QLabel(''); self.cash_status.setObjectName('SectionTitle'); v.addWidget(self.cash_status)
+        top = QHBoxLayout(); top.setSpacing(10)
+        for text, fn, variant in [('Abrir caja', self.cash_open,'primary'), ('Registrar entrada', lambda: self.cash_move_kind('Entrada'),'secondary'), ('Registrar retiro', lambda: self.cash_move_kind('Retiro'),'danger'), ('Cerrar caja', self.cash_close,'secondary')]:
+            b=QPushButton(text); b.setProperty('variant',variant); b.setMinimumHeight(42); b.clicked.connect(fn); top.addWidget(b)
+        top.addStretch(1); v.addLayout(top)
+
+        cards = QGridLayout(); cards.setSpacing(14)
+        self.cash_metric_labels = {}
+        defs = [('state','Estado de caja'),('opening','Fondo inicial'),('sales','Ventas en efectivo'),('incomes','Entradas'),('expenses','Retiros'),('expected','Esperado en caja')]
+        for i,(k,label) in enumerate(defs):
+            card = self._card(); cv = QVBoxLayout(card); cv.setContentsMargins(18,16,18,16)
+            name = QLabel(label); name.setObjectName('MetricName')
+            val = QLabel('-'); val.setObjectName('MetricValue'); val.setWordWrap(True)
+            if k == 'state': val.setStyleSheet('font-size:22px;font-weight:800;color:#315EAA;')
+            cv.addWidget(name); cv.addWidget(val); cv.addStretch(1)
+            cards.addWidget(card, i//3, i%3)
+            self.cash_metric_labels[k]=val
+        v.addLayout(cards)
+
+        mid = QHBoxLayout(); mid.setSpacing(14)
+        graph = self._card(); gv = QVBoxLayout(graph); gv.setContentsMargins(16,16,16,16); gv.setSpacing(10)
+        gv.addWidget(self._section('Resumen visual'))
+        self.cash_bars = {}
+        for key, label, color in [('sales','Ventas en efectivo','#2F855A'), ('incomes','Entradas','#315EAA'), ('expenses','Retiros','#C53030')]:
+            row = QHBoxLayout(); row.setSpacing(10)
+            lab = QLabel(label); lab.setMinimumWidth(130); lab.setObjectName('Hint')
+            bar_bg = QFrame(); bar_bg.setStyleSheet('background:#EDF2F7;border-radius:8px;min-height:18px;')
+            bg_l = QHBoxLayout(bar_bg); bg_l.setContentsMargins(0,0,0,0)
+            fill = QFrame(); fill.setStyleSheet(f'background:{color};border-radius:8px;min-height:18px;')
+            fill.setMaximumWidth(10)
+            bg_l.addWidget(fill); bg_l.addStretch(1)
+            val = QLabel('$ 0.00'); val.setMinimumWidth(100); val.setAlignment(Qt.AlignRight|Qt.AlignVCenter); val.setStyleSheet('font-weight:700;')
+            row.addWidget(lab); row.addWidget(bar_bg,1); row.addWidget(val)
+            gv.addLayout(row)
+            self.cash_bars[key] = (bar_bg, fill, val)
+        self.cash_graph_note = QLabel('Abre una caja para comenzar a registrar movimientos.')
+        self.cash_graph_note.setObjectName('Hint'); self.cash_graph_note.setWordWrap(True)
+        gv.addSpacing(6); gv.addWidget(self.cash_graph_note); gv.addStretch(1)
+        mid.addWidget(graph, 2)
+
+        side = self._card(); sv = QVBoxLayout(side); sv.setContentsMargins(16,16,16,16)
+        sv.addWidget(self._section('Estado actual'))
+        self.cash_status = QLabel(''); self.cash_status.setWordWrap(True); self.cash_status.setStyleSheet('font-size:14px;color:#334155;line-height:1.4;')
+        sv.addWidget(self.cash_status)
+        sv.addStretch(1)
+        mid.addWidget(side, 1)
+        v.addLayout(mid)
+
+        table_card = self._card(); tv = QVBoxLayout(table_card); tv.setContentsMargins(16,16,16,16)
+        tv.addWidget(self._section('Movimientos de caja'))
         self.cash_table = self._table(['Fecha','Tipo','Importe','Descripción'])
-        v.addWidget(self.cash_table,1)
+        tv.addWidget(self.cash_table)
+        v.addWidget(table_card,1)
         return w
 
     def refresh_cash(self):
         s = self.store.cash_summary()
         if s:
-            self.cash_status.setText(f"Caja ABIERTA desde {s['opened_at']} · Fondo {money(s['opening_amount'])} · Esperado {money(s['expected'])}")
+            self.cash_metric_labels['state'].setText('ABIERTA')
+            self.cash_metric_labels['state'].setStyleSheet('font-size:22px;font-weight:800;color:#2F855A;')
+            self.cash_metric_labels['opening'].setText(money(s['opening_amount']))
+            self.cash_metric_labels['sales'].setText(money(s.get('sales_cash',0)))
+            self.cash_metric_labels['incomes'].setText(money(s.get('entradas',0)))
+            self.cash_metric_labels['expenses'].setText(money(s.get('retiros',0)))
+            self.cash_metric_labels['expected'].setText(money(s.get('expected',0)))
+            self.cash_status.setText(f"Sesión abierta desde:\n{s['opened_at']}\n\nFondo inicial: {money(s['opening_amount'])}\nEsperado en caja: {money(s.get('expected',0))}")
             self._fill(self.cash_table, self.store.list_cash_movements(s['id']), ['created_at','movement_type','amount','description'])
+            vals = {'sales': float(s.get('sales_cash',0) or 0), 'incomes': float(s.get('entradas',0) or 0), 'expenses': float(s.get('retiros',0) or 0)}
+            maxv = max(vals.values()) if max(vals.values()) > 0 else 1.0
+            # use fixed reference width for visible bars
+            ref = 360
+            for k,(bg, fill, val_lbl) in self.cash_bars.items():
+                w = max(10, int(ref * (vals[k] / maxv)))
+                fill.setMinimumWidth(w); fill.setMaximumWidth(w)
+                val_lbl.setText(money(vals[k]))
+            self.cash_graph_note.setText('Comparativo de movimientos de la sesión actual.')
         else:
-            self.cash_status.setText('Caja cerrada. Abre una sesión para controlar efectivo.')
+            for k in self.cash_metric_labels:
+                self.cash_metric_labels[k].setText('-' if k!='state' else 'CERRADA')
+            self.cash_metric_labels['state'].setStyleSheet('font-size:22px;font-weight:800;color:#64748B;')
+            for k in ('opening','sales','incomes','expenses','expected'):
+                self.cash_metric_labels[k].setText(money(0))
+            self.cash_status.setText('No hay una caja abierta.\n\nAbre caja para registrar ventas en efectivo, entradas y retiros.')
             self._fill(self.cash_table, [], ['created_at','movement_type','amount','description'])
+            for k,(bg, fill, val_lbl) in self.cash_bars.items():
+                fill.setMinimumWidth(10); fill.setMaximumWidth(10); val_lbl.setText(money(0))
+            self.cash_graph_note.setText('Abre una caja para comenzar a registrar movimientos.')
 
     def cash_open(self):
         amt, ok = QInputDialog.getDouble(self,'Abrir caja','Fondo inicial:',0,0,99999999,2)
@@ -717,15 +771,17 @@ class MainWindow(QMainWindow):
         try: self.store.open_cash(amt, user=self.auth.current_user); self.refresh_cash()
         except Exception as e: QMessageBox.warning(self,'Caja', str(e))
 
-    def cash_move(self):
-        kind, ok = QInputDialog.getItem(self,'Movimiento de caja','Tipo:',['Entrada','Retiro'],0,False)
+    def cash_move_kind(self, kind):
+        title = 'Registrar entrada' if kind == 'Entrada' else 'Registrar retiro'
+        amt, ok = QInputDialog.getDouble(self, title, 'Importe:', 0, 0.01, 99999999, 2)
         if not ok: return
-        amt, ok = QInputDialog.getDouble(self,'Movimiento de caja','Importe:',0,0.01,99999999,2)
+        desc, ok = QInputDialog.getText(self, title, 'Descripción:')
         if not ok: return
-        desc, ok = QInputDialog.getText(self,'Movimiento de caja','Descripción:')
-        if not ok: return
-        try: self.store.cash_move(kind, amt, desc, user=self.auth.current_user); self.refresh_cash()
-        except Exception as e: QMessageBox.warning(self,'Caja', str(e))
+        try:
+            self.store.cash_move(kind, amt, desc, user=self.auth.current_user)
+            self.refresh_cash(); self.refresh_dashboard()
+        except Exception as e:
+            QMessageBox.warning(self,'Caja', str(e))
 
     def cash_close(self):
         amt, ok = QInputDialog.getDouble(self,'Cerrar caja','Efectivo contado:',0,0,99999999,2)
@@ -780,30 +836,37 @@ class MainWindow(QMainWindow):
     # ---------- Settings ----------
     def _build_settings(self):
         w,v = self._page()
-        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
-        inner = QWidget(); form_wrap = QVBoxLayout(inner); form_wrap.setSpacing(14)
+        self.settings_tabs = QTabWidget()
+        self.settings_tabs.setDocumentMode(True)
 
-        # business card
-        biz_card = self._card(); bl = QFormLayout(biz_card); bl.setContentsMargins(16,16,16,16)
+        # --- Negocio ---
+        biz = QWidget(); bl = QFormLayout(biz); bl.setContentsMargins(18,18,18,18); bl.setSpacing(12)
         bl.addRow(self._section('Datos del negocio'))
         self.cfg_name = QLineEdit(); self.cfg_slogan = QLineEdit(); self.cfg_address = QLineEdit()
         self.cfg_phone = QLineEdit(); self.cfg_whatsapp = QLineEdit(); self.cfg_email = QLineEdit()
         self.cfg_rfc = QLineEdit(); self.cfg_regime = QLineEdit(); self.cfg_currency = QLineEdit()
-        self.cfg_thanks = QLineEdit(); self.cfg_footer = QLineEdit()
-        for label,wid in [('Nombre del negocio',self.cfg_name),('Eslogan',self.cfg_slogan),('Dirección',self.cfg_address),('Teléfono',self.cfg_phone),('WhatsApp',self.cfg_whatsapp),('Correo',self.cfg_email),('RFC',self.cfg_rfc),('Régimen fiscal',self.cfg_regime),('Moneda',self.cfg_currency),('Mensaje de agradecimiento',self.cfg_thanks),('Pie de ticket extra',self.cfg_footer)]:
+        for label,wid in [('Nombre del negocio',self.cfg_name),('Eslogan',self.cfg_slogan),('Dirección',self.cfg_address),('Teléfono',self.cfg_phone),('WhatsApp',self.cfg_whatsapp),('Correo',self.cfg_email),('RFC',self.cfg_rfc),('Régimen fiscal',self.cfg_regime),('Moneda',self.cfg_currency)]:
             bl.addRow(label,wid)
-        # logo
+        self.settings_tabs.addTab(self._wrap_tab(biz), 'Negocio')
+
+        # --- Ticket ---
+        ticket = QWidget(); tl = QFormLayout(ticket); tl.setContentsMargins(18,18,18,18); tl.setSpacing(12)
+        tl.addRow(self._section('Ticket y marca'))
+        self.cfg_thanks = QLineEdit(); self.cfg_footer = QLineEdit()
+        tl.addRow('Mensaje de agradecimiento', self.cfg_thanks)
+        tl.addRow('Pie de ticket extra', self.cfg_footer)
         logo_row = QHBoxLayout()
         self.cfg_logo_path = QLineEdit(); self.cfg_logo_path.setPlaceholderText('Ruta del logotipo (PNG/JPG/WEBP)')
         pick = QPushButton('Cargar logo...'); pick.clicked.connect(self.pick_logo)
         logo_row.addWidget(self.cfg_logo_path,1); logo_row.addWidget(pick)
-        bl.addRow('Logotipo', logo_row)
-        self.logo_preview = QLabel('Sin vista previa'); self.logo_preview.setFixedHeight(90); self.logo_preview.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-        bl.addRow('Vista previa', self.logo_preview)
-        form_wrap.addWidget(biz_card)
+        tl.addRow('Logotipo', logo_row)
+        self.logo_preview = QLabel('Sin vista previa'); self.logo_preview.setFixedHeight(110); self.logo_preview.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
+        self.logo_preview.setStyleSheet('background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:10px;padding:8px;')
+        tl.addRow('Vista previa', self.logo_preview)
+        self.settings_tabs.addTab(self._wrap_tab(ticket), 'Ticket')
 
-        # printer card
-        pr_card = self._card(); pl = QFormLayout(pr_card); pl.setContentsMargins(16,16,16,16)
+        # --- Impresora ---
+        pr = QWidget(); pl = QFormLayout(pr); pl.setContentsMargins(18,18,18,18); pl.setSpacing(12)
         pl.addRow(self._section('Impresora de tickets'))
         self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(True)
         self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm', 58); self.cfg_paper.addItem('80 mm', 80)
@@ -813,49 +876,57 @@ class MainWindow(QMainWindow):
         self.cfg_open_drawer = QCheckBox('Abrir cajón de dinero (si la impresora lo soporta)')
         for label,wid in [('Impresora',self.cfg_printer),('Ancho de papel',self.cfg_paper),('Margen',self.cfg_margin)]:
             pl.addRow(label,wid)
-        pl.addRow('', self.cfg_auto_print)
-        pl.addRow('', self.cfg_print_logo)
-        pl.addRow('', self.cfg_open_drawer)
+        pl.addRow('', self.cfg_auto_print); pl.addRow('', self.cfg_print_logo); pl.addRow('', self.cfg_open_drawer)
         test_row = QHBoxLayout()
         test_btn = QPushButton('Probar impresora'); test_btn.clicked.connect(self.test_printer)
         preview_btn = QPushButton('Vista previa ticket'); preview_btn.clicked.connect(self.preview_ticket)
         refresh_btn = QPushButton('Actualizar impresoras'); refresh_btn.clicked.connect(self.load_printers)
-        test_row.addWidget(test_btn); test_row.addWidget(preview_btn); test_row.addWidget(refresh_btn); test_row.addStretch(1)
+        for b in (test_btn, preview_btn, refresh_btn): test_row.addWidget(b)
+        test_row.addStretch(1)
         pl.addRow('Prueba', test_row)
-        form_wrap.addWidget(pr_card)
+        self.settings_tabs.addTab(self._wrap_tab(pr), 'Impresora')
 
-        # tax card
-        tax_card = self._card(); tl = QFormLayout(tax_card); tl.setContentsMargins(16,16,16,16)
-        tl.addRow(self._section('Impuestos'))
+        # --- Impuestos ---
+        tax = QWidget(); fl = QFormLayout(tax); fl.setContentsMargins(18,18,18,18); fl.setSpacing(12)
+        fl.addRow(self._section('Impuestos'))
         self.cfg_tax_enabled = QCheckBox('Habilitar impuesto')
         self.cfg_tax_rate = QDoubleSpinBox(); self.cfg_tax_rate.setRange(0,100); self.cfg_tax_rate.setSuffix(' %'); self.cfg_tax_rate.setDecimals(2)
         self.cfg_tax_included = QCheckBox('El precio ya incluye impuesto')
-        tl.addRow('', self.cfg_tax_enabled)
-        tl.addRow('Tasa', self.cfg_tax_rate)
-        tl.addRow('', self.cfg_tax_included)
-        form_wrap.addWidget(tax_card)
+        fl.addRow('', self.cfg_tax_enabled)
+        fl.addRow('Tasa', self.cfg_tax_rate)
+        fl.addRow('', self.cfg_tax_included)
+        hint = QLabel('Configura aquí el impuesto si tu operación lo requiere. Para abarrotes puede quedarse desactivado.')
+        hint.setObjectName('Hint'); hint.setWordWrap(True); fl.addRow('', hint)
+        self.settings_tabs.addTab(self._wrap_tab(tax), 'Impuestos')
 
-        # backup card
-        bk_card = self._card(); bkl = QVBoxLayout(bk_card); bkl.setContentsMargins(16,16,16,16)
+        # --- Respaldos ---
+        bk = QWidget(); bkl = QVBoxLayout(bk); bkl.setContentsMargins(18,18,18,18); bkl.setSpacing(12)
         bkl.addWidget(self._section('Datos y respaldos'))
-        info = QLabel(f"Base de datos: {self.store.db.path}"); info.setObjectName('Hint'); info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        info = QLabel(f"Base de datos: {self.store.db.path}"); info.setObjectName('Hint'); info.setTextInteractionFlags(Qt.TextSelectableByMouse); info.setWordWrap(True)
         bkl.addWidget(info)
         brow = QHBoxLayout()
         b1 = QPushButton('Crear respaldo ahora'); b1.setProperty('variant','primary'); b1.clicked.connect(self.do_backup)
         b2 = QPushButton('Abrir carpeta de datos'); b2.clicked.connect(self.open_data_folder)
         b3 = QPushButton('Restaurar respaldo...'); b3.clicked.connect(self.restore_backup)
-        brow.addWidget(b1); brow.addWidget(b2); brow.addWidget(b3); brow.addStretch(1)
+        for b in (b1,b2,b3): brow.addWidget(b)
+        brow.addStretch(1)
         bkl.addLayout(brow)
-        form_wrap.addWidget(bk_card)
+        note = QLabel('Los respaldos guardan tu información local. La restauración reemplaza la base actual (se crea copia previa).')
+        note.setObjectName('Hint'); note.setWordWrap(True); bkl.addWidget(note); bkl.addStretch(1)
+        self.settings_tabs.addTab(self._wrap_tab(bk), 'Respaldos')
 
-        # save
+        v.addWidget(self.settings_tabs,1)
         save = QPushButton('Guardar configuración'); save.setProperty('variant','primary'); save.setMinimumHeight(44); save.clicked.connect(self.save_settings_ui)
-        form_wrap.addWidget(save, 0, Qt.AlignLeft)
-        form_wrap.addStretch(1)
-
-        scroll.setWidget(inner)
-        v.addWidget(scroll,1)
+        v.addWidget(save, 0, Qt.AlignLeft)
         return w
+
+    def _wrap_tab(self, inner):
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
+        card = self._card(); lay = QVBoxLayout(card); lay.setContentsMargins(0,0,0,0)
+        lay.addWidget(inner)
+        wrap = QWidget(); wl = QVBoxLayout(wrap); wl.setContentsMargins(0,8,0,0); wl.addWidget(card); wl.addStretch(1)
+        scroll.setWidget(wrap)
+        return scroll
 
     def load_printers(self):
         printers = list_printers()
@@ -993,7 +1064,7 @@ class MainWindow(QMainWindow):
         business = load_settings().get('business',{})
         sale = {'ticket':'P8-DEMO-0001','created_at':now_iso(),'subtotal':100.0,'discount':0.0,'tax':0.0,'total':100.0,'payment_method':'Efectivo','received':100.0,'change_due':0.0}
         items = [{'name':'Producto demo','quantity':1,'unit_price':100.0,'line_total':100.0}]
-        return build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer='Público en general')
+        return build_ticket_text(business=business, sale=sale, items=items, cashier=self.auth.current_user.display_name, customer='')
 
     def preview_ticket(self):
         text = self._sample_ticket()
@@ -1049,8 +1120,7 @@ class MainWindow(QMainWindow):
         self._load_brand_logo()
         self.refresh_dashboard()
         # don't force heavy refresh of hidden pages except basics
-        if hasattr(self,'pos_customer'):
-            self._reload_customers_combo()
+        if hasattr(self,'pos_search'):
             self.refresh_catalog()
             self._refresh_cart()
 
@@ -1197,31 +1267,32 @@ class SecretPanelDialog(QDialog):
     def __init__(self, main: MainWindow):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle('Panel del desarrollador')
-        self.setMinimumWidth(520)
+        self.setWindowTitle('Panel interno')
+        self.setMinimumWidth(560)
         v = QVBoxLayout(self)
-        t = QLabel('Panel del desarrollador'); t.setObjectName('PageTitle'); v.addWidget(t)
-        s = QLabel('Herramientas internas protegidas por clave maestra.'); s.setObjectName('Hint'); v.addWidget(s)
+        v.setSpacing(12)
+        t = QLabel('Herramientas internas'); t.setObjectName('PageTitle'); v.addWidget(t)
+        s = QLabel('Acciones protegidas por clave maestra.'); s.setObjectName('Hint'); v.addWidget(s)
 
-        card = QFrame(); card.setObjectName('Card'); form = QVBoxLayout(card); form.setContentsMargins(16,16,16,16); form.setSpacing(10)
+        card = QFrame(); card.setObjectName('Card'); form = QVBoxLayout(card); form.setContentsMargins(20,20,20,20); form.setSpacing(12)
 
         self.mode_btn = QPushButton('Activar / desactivar modo de edición')
-        self.mode_btn.setProperty('variant','primary')
+        self.mode_btn.setProperty('variant','primary'); self.mode_btn.setMinimumHeight(44)
         self.mode_btn.clicked.connect(self.toggle_mode)
         form.addWidget(self.mode_btn)
 
-        b2 = QPushButton('Cambiar clave maestra')
+        b2 = QPushButton('Cambiar clave maestra'); b2.setMinimumHeight(42)
         b2.clicked.connect(self.change_key)
         form.addWidget(b2)
 
-        b3 = QPushButton('Restablecer datos comerciales (dejar limpio para entrega)')
-        b3.setProperty('variant','danger')
-        b3.clicked.connect(self.reset)
-        form.addWidget(b3)
-
-        b4 = QPushButton('Administrar usuarios (Ctrl+M)')
+        b4 = QPushButton('Administrar usuarios (Ctrl+M)'); b4.setMinimumHeight(42)
         b4.clicked.connect(self.users)
         form.addWidget(b4)
+
+        b3 = QPushButton('Restablecer datos comerciales (dejar limpio para entrega)')
+        b3.setProperty('variant','danger'); b3.setMinimumHeight(42)
+        b3.clicked.connect(self.reset)
+        form.addWidget(b3)
 
         # info
         info = QLabel(self._info_text())
