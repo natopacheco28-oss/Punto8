@@ -41,9 +41,9 @@ class AuthService:
         self.db.execute(
             """INSERT INTO users(username,password_hash,role,display_name,active,is_system,must_change_password,created_at)
                  VALUES(?,?,?,?,1,1,0,?)""",
-            ("nato", hash_password("1208"), "developer", "Desarrollador", now_iso()),
+            ("nato", hash_password("1208"), "developer", "Administrador", now_iso()),
         )
-        self.audit(None, "nato", "bootstrap", "Cuenta inicial de desarrollador creada")
+        self.audit(None, "nato", "bootstrap", "Cuenta inicial de administrador creada")
 
     def authenticate(self, username: str, password: str) -> User:
         username = (username or "").strip()
@@ -90,9 +90,9 @@ class AuthService:
         if not row:
             raise ValueError("Usuario no encontrado.")
         if row["is_system"] and role != "developer":
-            raise ValueError("La cuenta del desarrollador no puede cambiar de rol.")
+            raise ValueError("La cuenta de administrador no puede cambiar de rol.")
         if row["is_system"] and not active:
-            raise ValueError("La cuenta del desarrollador no puede desactivarse.")
+            raise ValueError("La cuenta de administrador no puede desactivarse.")
         if role not in ("admin", "cashier", "developer"):
             raise ValueError("Rol inválido.")
         self.db.execute("UPDATE users SET display_name=?, role=?, active=?, updated_at=? WHERE id=?",
@@ -113,7 +113,7 @@ class AuthService:
         if not row:
             raise ValueError("Usuario no encontrado.")
         if row["is_system"]:
-            raise ValueError("La cuenta del desarrollador no se puede eliminar.")
+            raise ValueError("La cuenta de administrador no se puede eliminar.")
         if actor and actor.id == user_id:
             raise ValueError("No puedes eliminar tu propia sesión activa.")
         self.db.execute("DELETE FROM users WHERE id=?", (user_id,))

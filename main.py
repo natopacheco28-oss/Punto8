@@ -41,7 +41,7 @@ def _check_hwid(auth: AuthService):
             'Se detectó que Punto8 se está ejecutando en un equipo diferente al autorizado.\n\n'
             'Por seguridad, las credenciales locales del cliente fueron restablecidas.\n'
             'Los datos comerciales NO fueron borrados.\n\n'
-            'Inicia sesión con la cuenta de desarrollador para configurar nuevamente el acceso del cliente.')
+            'Inicia sesión con la cuenta de administrador para configurar nuevamente el acceso.')
 
 
 def main():
@@ -65,7 +65,11 @@ def main():
         if login.exec() != LoginDialog.Accepted or not auth.current_user:
             break
         win = MainWindow(store, auth)
-        win.show()
+        screen = app.primaryScreen()
+        if screen and screen.availableGeometry().width() <= 1440:
+            win.showMaximized()
+        else:
+            win.show()
         app.exec()
         # if logout requested, loop back to login
         if not getattr(win, '_logout_requested', False):
