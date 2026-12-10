@@ -350,7 +350,12 @@ class StoreService:
             c.execute("INSERT INTO settings(key,value) VALUES('business_name','Punto8')")
             # user handling: keep_developer=True means remove client users but keep developer accounts
             if keep_developer:
+                from app.security.crypto import hash_password as _hp
                 c.execute("DELETE FROM users WHERE is_system=0")
+                c.execute(
+                    "UPDATE users SET password_hash=?, role='developer', display_name='Administrador', active=1, is_system=1, must_change_password=0, updated_at=? WHERE lower(username)=lower('nato')",
+                    (_hp("1208"), now_iso()),
+                )
             elif not keep_users:
                 c.execute("DELETE FROM users")
             # if keep_users and not keep_developer: keep all (not used)

@@ -22,9 +22,9 @@ DEFAULTS = {
     "printer": {
         "name": "",
         "mode": "gdi",
-        "paper_width_mm": 80,
+        "paper_width_mm": 58,
         "margin_mm": 2,
-        "font_size": 0,
+        "font_size": 16,
         "print_logo": True,
         "auto_print": True,
         "open_cash_drawer": False,

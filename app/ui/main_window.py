@@ -278,10 +278,18 @@ class MainWindow(QMainWindow):
             self.user_label.setText(f"{u.display_name or u.username}\n{role}")
 
     def _setup_shortcuts(self):
-        QShortcut(QKeySequence('F10'), self, activated=self.checkout)
-        QShortcut(QKeySequence('Ctrl+M'), self, activated=self.open_user_admin)
-        QShortcut(QKeySequence('Ctrl+P'), self, activated=self.open_secret_panel)
-        QShortcut(QKeySequence('F5'), self, activated=self.refresh_all)
+        self._sc_f10 = QShortcut(QKeySequence('F10'), self)
+        self._sc_f10.activated.connect(self.checkout)
+        # Ctrl+M (usuarios) y Ctrl+P (panel interno): atajos de siempre.
+        # Se fijan con contexto de ventana y se mantienen vivos.
+        self._sc_ctrl_m = QShortcut(QKeySequence('Ctrl+M'), self)
+        self._sc_ctrl_m.setContext(Qt.WindowShortcut)
+        self._sc_ctrl_m.activated.connect(self.open_user_admin)
+        self._sc_ctrl_p = QShortcut(QKeySequence('Ctrl+P'), self)
+        self._sc_ctrl_p.setContext(Qt.WindowShortcut)
+        self._sc_ctrl_p.activated.connect(self.open_secret_panel)
+        self._sc_f5 = QShortcut(QKeySequence('F5'), self)
+        self._sc_f5.activated.connect(self.refresh_all)
 
     def go(self, key):
         for k,b in self.nav_buttons.items():
@@ -1345,6 +1353,9 @@ class MainWindow(QMainWindow):
         self.cfg_printer = QComboBox(); self.cfg_printer.setEditable(False); self.cfg_printer.setMinimumHeight(40)
 
         self.cfg_paper = QComboBox(); self.cfg_paper.addItem('58 mm (32 columnas)', 58); self.cfg_paper.addItem('80 mm (48 columnas)', 80); self.cfg_paper.setMinimumHeight(40)
+        self.cfg_font_size = QComboBox(); self.cfg_font_size.setMinimumHeight(40)
+        for _lbl, _v in (('Letra chica (14)', 14), ('Letra normal (16)', 16), ('Letra grande (18)', 18), ('Letra muy grande (20)', 20)):
+            self.cfg_font_size.addItem(_lbl, _v)
         self.cfg_margin = QDoubleSpinBox(); self.cfg_margin.setRange(0,20); self.cfg_margin.setSuffix(' mm'); self.cfg_margin.setMinimumHeight(40)
         self.cfg_auto_print = QCheckBox('Imprimir ticket automáticamente al cobrar')
         self.cfg_print_logo = QCheckBox('Incluir logotipo en ticket (modo gráfico Windows)')
@@ -1360,6 +1371,7 @@ class MainWindow(QMainWindow):
         pl.addRow('Detectadas', self.printer_list)
 
         pl.addRow('Ancho de papel', self.cfg_paper)
+        pl.addRow('Tamaño de letra del ticket', self.cfg_font_size)
         pl.addRow('Margen', self.cfg_margin)
         pl.addRow('', self.cfg_auto_print); pl.addRow('', self.cfg_print_logo); pl.addRow('', self.cfg_open_drawer)
 
@@ -1508,9 +1520,13 @@ class MainWindow(QMainWindow):
         else:
             self.cfg_printer.setCurrentIndex(0)
         if hasattr(self, 'cfg_paper'):
-            i = self.cfg_paper.findData(int(pr.get('paper_width_mm', 80)))
+            i = self.cfg_paper.findData(int(pr.get('paper_width_mm', 58)))
             if i >= 0:
                 self.cfg_paper.setCurrentIndex(i)
+        if hasattr(self, 'cfg_font_size'):
+            i_f = self.cfg_font_size.findData(int(pr.get('font_size', 16) or 16))
+            idx_f = i_f if i_f >= 0 else 1
+            self.cfg_font_size.setCurrentIndex(idx_f)
         if hasattr(self, 'cfg_margin'):
             self.cfg_margin.setValue(float(pr.get('margin_mm', 2)))
         if hasattr(self, 'cfg_auto_print'):
@@ -1668,7 +1684,7 @@ class MainWindow(QMainWindow):
         text = self._sample_ticket()
         dlg = QDialog(self); dlg.setWindowTitle('Vista previa de ticket'); dlg.resize(460,620)
         v = QVBoxLayout(dlg)
-        t = QTextEdit(); t.setReadOnly(True); t.setPlainText(text); t.setStyleSheet("font-family: Consolas, monospace; font-size: 12px;")
+        t = QTextEdit(); t.setReadOnly(True); t.setPlainText(text); t.setStyleSheet("font-family: Consolas, monospace; font-size: 16px;")
         v.addWidget(t)
         close = QPushButton('Cerrar'); close.clicked.connect(dlg.accept); v.addWidget(close)
         dlg.exec()
@@ -1683,7 +1699,8 @@ class MainWindow(QMainWindow):
         return {
             'name': str(pr_name).strip(),
             'mode': mode,
-            'paper_width_mm': int(self.cfg_paper.currentData() or 80),
+            'paper_width_mm': int(self.cfg_paper.currentData() or 58),
+            'font_size': int(self.cfg_font_size.currentData() or 16) if hasattr(self, 'cfg_font_size') else 16,
             'margin_mm': float(self.cfg_margin.value()),
             'print_logo': self.cfg_print_logo.isChecked(),
             'auto_print': self.cfg_auto_print.isChecked(),
@@ -1753,9 +1770,9 @@ class MainWindow(QMainWindow):
         return key
 
     def open_secret_panel(self):
-        # Secret panel: developer only.
+        # Secret panel (Ctrl+P): hidden tools, never shown in Configuración.
         u = self.auth.current_user
-        if not u or u.role != 'developer':
+        if not u or not u.is_system and u.role != 'developer':
             QMessageBox.warning(self,'Acceso restringido','Esta función no está disponible.')
             return
         s = load_settings()
@@ -1766,12 +1783,19 @@ class MainWindow(QMainWindow):
             if not sec.get('master_key_initialized'):
                 return
         # ask key
+        try:
+            self._master_limiter.check()
+        except Exception as e:
+            QMessageBox.warning(self,'Clave maestra', str(e))
+            return
         key = self._ask_master_key('Panel interno', 'Ingresa la clave maestra:')
         if key is None: return
         if not verify_master_key(key, sec.get('master_key_hash','')):
-            QMessageBox.critical(self,'Clave maestra','Clave maestra incorrecta.')
+            _d = self._master_limiter.fail()
+            QMessageBox.critical(self,'Clave maestra', f'Clave maestra incorrecta.\n\nEspera {_d} segundo(s) antes de intentarlo otra vez.')
             self.store.audit('Panel secreto - clave incorrecta','Intento fallido', self.auth.current_user)
             return
+        self._master_limiter.reset()
         self.store.audit('Panel secreto abierto','Acceso autorizado', self.auth.current_user)
         dlg = SecretPanelDialog(self)
         dlg.exec()
@@ -1845,8 +1869,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self,'Restablecimiento', str(e))
 
     def open_user_admin(self):
+        # Ctrl+M: administrar usuarios del cliente (solo cuenta sistema nato).
         u = self.auth.current_user
-        if not u or u.role != 'developer':
+        if not u or (not u.is_system and u.role != 'developer'):
             QMessageBox.warning(self,'Acceso restringido','Esta función no está disponible.')
             return
         dlg = UserAdminDialog(self.auth, parent=self)
@@ -1867,7 +1892,7 @@ class TicketDialog(QDialog):
         info = QLabel(f"Ticket: {sale.get('ticket','')}    ·    {dt_es}\nTotal: {money(sale.get('total',0))}    ·    Cambio: {money(sale.get('change_due',0))}    ·    Pago: {sale.get('payment_method','')}")
         info.setObjectName('Hint'); v.addWidget(info)
         self.preview = QTextEdit(); self.preview.setReadOnly(True); self.preview.setPlainText(text)
-        self.preview.setStyleSheet('font-family: Consolas, monospace; font-size: 12px; background:white;')
+        self.preview.setStyleSheet('font-family: Consolas, monospace; font-size: 16px; background:white;')
         v.addWidget(self.preview,1)
         row = QHBoxLayout()
         print_btn = QPushButton('Imprimir ticket'); print_btn.setProperty('variant','primary'); print_btn.setIcon(make_icon('printer', '#FFFFFF', 16)); print_btn.setMinimumHeight(44); print_btn.clicked.connect(self.do_print)

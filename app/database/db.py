@@ -171,6 +171,40 @@ CREATE TABLE IF NOT EXISTS app_state (
 """
 
 
+def cols_set(c: sqlite3.Connection, table: str) -> set:
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _legacy_candidates(row: dict, password: str):
+    """Yield hex digests for common legacy constructions of pass_hash."""
+    import hashlib
+
+    pw = password.encode("utf-8")
+    salt_hex = row.get("pass_salt") or ""
+    try:
+        salt_bytes = bytes.fromhex(salt_hex)
+    except Exception:
+        salt_bytes = b""
+    algos = ["sha256", "sha512", "sha1"]
+    for algo in algos:
+        for parts in ((pw, salt_bytes), (salt_bytes, pw), (pw, salt_hex.encode()), (salt_hex.encode(), pw)):
+            try:
+                yield hashlib.new(algo, b"".join(parts)).hexdigest()
+            except Exception:
+                pass
+        for iters in (100000, 200000, 600000, 50000, 10000, 1000):
+            for salt in (salt_bytes, salt_hex.encode()):
+                if salt:
+                    try:
+                        yield hashlib.pbkdf2_hmac(algo, pw, salt, iters).hex()
+                    except Exception:
+                        pass
+    try:
+        yield hashlib.scrypt(pw, salt=salt_bytes, n=16384, r=8, p=1).hex()
+    except Exception:
+        pass
+
+
 class DB:
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path) if path else db_path()
@@ -203,6 +237,25 @@ class DB:
         # Lightweight migration for existing installs.
         def cols(table):
             return {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+        # Pre-02afbde users table: id, username, name, role, pass_hash,
+        # pass_salt, active, created_at. It has no password_hash column, so
+        # every login crashed with KeyError('password_hash') (shown raw in
+        # the login dialog). Migrate it in place, keeping business data.
+        ucols = cols('users')
+        if ucols and 'password_hash' not in ucols:
+            self._migrate_legacy_users(c, ucols)
+            ucols = cols('users')
+        # Bases ya migradas conservan columnas viejas (name/pass_hash/pass_salt).
+        # Son NOT NULL en el esquema viejo, por eso al crear un usuario nuevo
+        # SQLite lo rechazaba. Se rellenan con datos neutros en la migración;
+        # create_user() también los incluye cuando esas columnas existen.
+        try:
+            if 'name' in ucols:
+                c.execute("UPDATE users SET name=COALESCE(display_name, username) WHERE name IS NULL OR name=''")
+            if 'pass_hash' in ucols:
+                c.execute("UPDATE users SET pass_hash='' WHERE pass_hash IS NULL OR pass_hash=''")
+        except Exception:
+            pass
         # audit_log (older versions had only id,created_at,action,detail)
         try:
             acols = cols('audit_log')
@@ -266,6 +319,67 @@ class DB:
         }.items():
             if name not in ccols2:
                 c.execute(ddl)
+
+    def _migrate_legacy_users(self, c: sqlite3.Connection, ucols: set):
+        # Legacy password: pass_hash is a 64-hex SHA-256 digest with a
+        # separate 16-byte hex salt (pass_salt). Try the common legacy
+        # constructions against the known bootstrap password; on a match,
+        # re-hash with bcrypt. If no supported scheme matches (or the
+        # password is unknown), reset only the bootstrap user's password
+        # to the default so the owner is not locked out. Business data
+        # (products, sales, ...) is untouched.
+        import hashlib
+
+        from app.security.crypto import hash_password, now_iso
+
+        # Add the new columns first; the legacy pass_hash/pass_salt columns
+        # stay in place so a failed migration can be retried.
+        for name, ddl in {
+            "password_hash": "ALTER TABLE users ADD COLUMN password_hash TEXT",
+            "display_name": "ALTER TABLE users ADD COLUMN display_name TEXT",
+            "is_system": "ALTER TABLE users ADD COLUMN is_system INTEGER NOT NULL DEFAULT 0",
+            "must_change_password": "ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
+            "updated_at": "ALTER TABLE users ADD COLUMN updated_at TEXT",
+        }.items():
+            if name not in ucols:
+                c.execute(ddl)
+
+        rows = c.execute("SELECT * FROM users").fetchall()
+        rows = [dict(r) for r in rows]
+        for r in rows:
+            is_bootstrap = (r.get("username") or "").strip().lower() == "nato"
+            new_hash = None
+            for cand in _legacy_candidates(r, "1208"):
+                if cand == r.get("pass_hash"):
+                    new_hash = hash_password("1208")
+                    break
+            if new_hash is None and is_bootstrap:
+                new_hash = hash_password("1208")
+            elif new_hash is None:
+                # Unknown legacy user: deactivate instead of inventing a password.
+                c.execute("UPDATE users SET active=0 WHERE id=?", (r["id"],))
+                continue
+            display = r.get("display_name") or r.get("name") or r.get("username")
+            if is_bootstrap:
+                display = "Administrador"
+            c.execute(
+                "UPDATE users SET password_hash=?, display_name=?, role=COALESCE(?, role), is_system=?, must_change_password=0, updated_at=? WHERE id=?",
+                (
+                    new_hash,
+                    display,
+                    "developer" if is_bootstrap else None,
+                    1 if is_bootstrap else 0,
+                    now_iso(),
+                    r["id"],
+                ),
+            )
+        try:
+            c.execute(
+                "INSERT INTO audit_log(created_at,user_id,username,action,detail) VALUES(?,?,?,?,?)",
+                (now_iso(), None, "system", "users_migrated", "Tabla de usuarios migrada al formato actual"),
+            )
+        except Exception:
+            pass
 
     def rows(self, q: str, args: tuple[Any, ...] = ()) -> list[dict]:
         with self.connect() as c:

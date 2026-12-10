@@ -128,7 +128,7 @@ def build_ticket_text(*, business: dict, sale: dict, items: list[dict], cashier:
 
 def render_ticket_preview(text: str, width_mm: int = 80) -> str:
     escaped = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    return f"<pre style='font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap;'>{escaped}</pre>"
+    return f"<pre style='font-family:Consolas,monospace;font-size:16px;line-height:1.35;white-space:pre-wrap;'>{escaped}</pre>"
 
 
 def _clean_escpos_text(txt: str) -> bytes:
@@ -146,9 +146,30 @@ def build_escpos_bytes(text: str, settings: dict | None = None) -> bytes:
     buf += b'\x1b@'        # Inicializar impresora
     buf += b'\x1bt\x02'    # Tabla de caracteres PC850 (acentos y ñ en español)
     buf += b'\x1bM\x00'    # Fuente A normal
+    # Tamaño de letra (Configuración > Impresora): 14 chica, 16 normal,
+    # 18 grande. Se reescala el ancho útil para no pasarse del papel.
+    try:
+        _fs = int((pr or {}).get('font_size') or 0)
+    except Exception:
+        _fs = 0
+    _wmm = paper_width_mm(s)
+    if _fs >= 18:
+        buf += b'\x1d!\x11'  # Doble alto y doble ancho (ancho útil 24/16)
+        _trim = 24 if _wmm <= 58 else 32
+    elif _fs == 17:
+        buf += b'\x1d!\x01'  # Doble ancho
+        _trim = 24 if _wmm <= 58 else 32
+    elif _fs == 16:
+        buf += b'\x1d!\x10'  # Doble alto (ancho útil 32/48)
+        _trim = 32 if _wmm <= 58 else 48
+    else:
+        _trim = 32 if _wmm <= 58 else 48
     lines = text.splitlines()
     for idx, ln in enumerate(lines):
         stripped = ln.strip()
+        # Con letra grande el ancho útil se reduce; se recorta la línea
+        # para que no se pase del papel (evita que salga cortada).
+        ln = ln[:_trim] if _trim else ln
         if idx == 0 and stripped:
             buf += b'\x1bE\x01'  # Negrita para nombre del negocio
             buf += _clean_escpos_text(ln) + b'\n'
@@ -243,6 +264,20 @@ def _print_gdi_qpainter(*, text: str, settings: dict, logo_path: str | None = No
         font.setStyleHint(QFont.TypeWriter)
         font.setWeight(QFont.DemiBold)
 
+        # Tamaño de letra del ticket (Configuración > Impresora).
+        # 0 = auto (llenar el ancho). Escala el ancho útil para usar
+        # menos columnas y así la letra sale más grande, no más chica.
+        try:
+            _fs = int((pr_cfg or {}).get('font_size') or 0)
+        except Exception:
+            _fs = 0
+        if _fs > 0:
+            _scale = {14: 0.72, 16: 0.82, 18: 0.92, 20: 1.0, 22: 1.1, 24: 1.2}.get(_fs, 1.0)
+            chars_per_line = max(20, int(chars_per_line * _scale))
+        try:
+            _min_px = int((pr_cfg or {}).get('min_font_px') or 14)
+        except Exception:
+            _min_px = 14
         best_px = 12
         lo, hi = 10, 360
         while lo <= hi:
@@ -255,6 +290,9 @@ def _print_gdi_qpainter(*, text: str, settings: dict, logo_path: str | None = No
             else:
                 hi = mid - 1
 
+        # Letra mínima legible: si el ajuste llega a un tamaño menor,
+        # saldrá diminuta. Se limita para que nunca baje de ese piso.
+        best_px = max(best_px, _min_px)
         font.setPixelSize(best_px)
         painter.setFont(font)
         painter.setPen(QColor(0, 0, 0))
