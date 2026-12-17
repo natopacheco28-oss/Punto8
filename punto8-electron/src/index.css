@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #0f1e33;
+  --color-navy2: #162a47;
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-orange: #f97316;
+  --color-orange-dark: #ea580c;
+  --color-appbg: #ecf1f8;
+  --color-border: #dce5f0;
+  --color-muted: #64748b;
+  --color-success: #059669;
+  --color-danger: #dc2626;
+  --color-amber: #f59e0b;
+}
+
+html, body, #root { height: 100%; overflow: hidden; }
+body {
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
+  background: #ecf1f8;
+  color: #0f172a;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+* { outline: none; }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; min-height: 30px; }
+::-webkit-scrollbar-thumb:hover { background: #f97316; }
+
+/* Emil: botones con respuesta al presionar (transform, 160ms, ease-out). Sin transition:all. */
+.btn-press {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), color 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: auto;
+}
+.btn-press:hover { filter: brightness(1.04); }
+.btn-press:active { transform: scale(0.97); }
+.btn-press:disabled { opacity: .55; pointer-events: none; }
+
+/* Modal ocasional: entrada scale+opacity, 220ms ease-out. La salida coincide y no retrasa el cierre. */
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.96) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.modal-card { animation: modal-in 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+.modal-backdrop { animation: fade-in 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-card, .modal-backdrop { animation-duration: 1ms; }
+  .btn-press { transition-duration: 1ms; }
+  .btn-press:active { transform: none; }
+}
